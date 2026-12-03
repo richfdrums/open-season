@@ -11,10 +11,33 @@ struct ReportDetailView: View {
     @Query private var overrides: [FindingOverride]
     @Query(sort: \AIProviderProfile.createdAt) private var profiles: [AIProviderProfile]
     @Query private var servers: [MCPServer]
+    @Query private var households: [Household]
+    @Query private var members: [FamilyMember]
+    @Query private var doctors: [Doctor]
+    @Query private var medications: [Medication]
 
     @State private var webController = ReportWebController()
     @State private var exportError: String?
     @State private var showFindings = false
+    @State private var confirmRedoAll = false
+    @State private var updateMessage: String?
+
+    /// The family's current settings, in report form.
+    private var currentInputs: ReportInputs? {
+        households.first.map {
+            ReportInputs.current(household: $0, members: members, doctors: doctors, medications: medications)
+        }
+    }
+
+    /// How settings differ from what this report was built with.
+    private var settingsChanges: [String] {
+        guard let snapshot = report.snapshot, let currentInputs else { return [] }
+        return currentInputs.changes(since: snapshot.inputs)
+    }
+
+    private var pendingLookups: Int {
+        report.snapshot.map { LookupPlanner.pendingCount(for: $0, existing: report.lookupRun) } ?? 0
+    }
 
     /// The report is rebuilt from its snapshot, lookups and the current overrides.
     private var markdown: String {
@@ -24,15 +47,29 @@ struct ReportDetailView: View {
 
     var body: some View {
         let markdown = markdown
+        let changes = settingsChanges
         VStack(spacing: 0) {
+            if !changes.isEmpty && !runner.isRunning(report) {
+                HStack {
+                    Label("Your settings changed since this report was made: \(changes.joined(separator: ", ")).",
+                          systemImage: "arrow.triangle.2.circlepath")
+                    Spacer()
+                    Button("Update from Settings") { updateFromSettings() }
+                        .help("Use your current family, doctors, medications and usage in this report. Plans and premiums stay the same.")
+                }
+                .padding(10)
+                .background(.yellow.opacity(0.15))
+                Divider()
+            }
             MarkdownWebView(markdown: markdown, controller: webController)
             if runner.isRunning(report) {
                 Divider()
                 LookupProgressView()
-            } else if let error = runner.lastError {
+            } else if let message = runner.lastError ?? runner.lastMessage ?? updateMessage {
                 Divider()
                 HStack {
-                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Label(message, systemImage: runner.lastError == nil ? "info.circle" : "exclamationmark.triangle")
+                        .foregroundStyle(runner.lastError == nil ? Color.secondary : Color.orange)
                     Spacer()
                 }
                 .padding(10)
@@ -46,13 +83,20 @@ struct ReportDetailView: View {
         }
         .toolbar {
             ToolbarItemGroup {
-                Button {
-                    runner.start(report: report, context: context, profiles: profiles, servers: servers)
+                Menu {
+                    Button("Look Up Missing Items") { startLookups(.missingOnly) }
+                        .disabled(pendingLookups == 0)
+                    Divider()
+                    Button("Redo All Lookups…") { confirmRedoAll = true }
                 } label: {
-                    Label(report.lookupRun == nil ? "Run AI Lookups" : "Run AI Lookups Again", systemImage: "sparkles")
+                    Label(lookupButtonTitle, systemImage: "sparkles")
+                } primaryAction: {
+                    startLookups(.missingOnly)
                 }
                 .disabled(runner.isRunning)
-                .help("Check drug coverage and doctor networks for each plan with AI")
+                .help(pendingLookups == 0
+                      ? "Everything has been looked up. Use the menu to redo all lookups."
+                      : "Look up \(pendingLookups) item(s) that haven't been checked yet")
                 Toggle(isOn: $showFindings) {
                     Label("Findings", systemImage: "checklist")
                 }
@@ -72,10 +116,40 @@ struct ReportDetailView: View {
         .onChange(of: markdown) { _, updated in
             report.markdown = updated
         }
+        .confirmationDialog("Redo all lookups?", isPresented: $confirmRedoAll) {
+            Button("Redo All Lookups", role: .destructive) { startLookups(.all) }
+        } message: {
+            Text("Every medication and doctor is looked up again for every plan, replacing the AI's current findings. Answers you set yourself are kept.")
+        }
         .alert("Export Failed", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(exportError ?? "")
+        }
+    }
+
+    private var lookupButtonTitle: String {
+        if report.lookupRun == nil { return "Run AI Lookups" }
+        let pending = pendingLookups
+        return pending == 0 ? "Lookups Done" : "Look Up \(pending) New"
+    }
+
+    private func startLookups(_ mode: LookupPlanner.Mode) {
+        updateMessage = nil
+        runner.start(report: report, context: context, profiles: profiles, servers: servers, mode: mode)
+    }
+
+    private func updateFromSettings() {
+        guard let snapshot = report.snapshot, let currentInputs else { return }
+        let changes = currentInputs.changes(since: snapshot.inputs)
+        do {
+            report.snapshotData = try JSONEncoder().encode(snapshot.withInputs(currentInputs))
+            try context.save()
+            let pending = LookupPlanner.pendingCount(for: snapshot.withInputs(currentInputs), existing: report.lookupRun)
+            updateMessage = "Updated (\(changes.joined(separator: ", ")))."
+                + (pending > 0 ? " \(pending) new item(s) to look up: click Look Up \(pending) New." : "")
+        } catch {
+            updateMessage = "Couldn't update the report: \(error.localizedDescription)"
         }
     }
 

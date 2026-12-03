@@ -12,6 +12,7 @@ final class LookupRunner {
     private(set) var completedPlans = 0
     private(set) var totalPlans = 0
     private(set) var lastError: String?
+    private(set) var lastMessage: String?
     private var task: Task<Void, Never>?
 
     var isRunning: Bool { activeReportID != nil }
@@ -20,18 +21,28 @@ final class LookupRunner {
         activeReportID == report.persistentModelID
     }
 
-    /// Starts lookups for every plan in the report. Results replace earlier lookups.
+    /// Starts lookups for the report.
+    /// - `.missingOnly` looks up only items without an answer and merges them in.
+    /// - `.all` redoes everything and replaces earlier findings.
     func start(
         report: ComparisonReport,
         context: ModelContext,
         profiles: [AIProviderProfile],
         servers: [MCPServer],
+        mode: LookupPlanner.Mode = .missingOnly,
         defaults: UserDefaults = .standard
     ) {
         guard !isRunning else { return }
         lastError = nil
+        lastMessage = nil
         guard let snapshot = report.snapshot else {
             lastError = "This report's data couldn't be read."
+            return
+        }
+        let existing = mode == .all ? nil : report.lookupRun
+        let work = LookupPlanner.work(for: snapshot, existing: existing, mode: mode)
+        guard !work.isEmpty else {
+            lastMessage = "Everything in this report has already been looked up."
             return
         }
         guard let profile = AITask.lookups.profile(from: profiles, defaults: defaults) else {
@@ -49,14 +60,15 @@ final class LookupRunner {
         let serverConfigs = servers.filter(\.isEnabled).map(\.config)
 
         activeReportID = report.persistentModelID
-        log = ["Using \(config.summary)."]
+        let items = work.reduce(0) { $0 + $1.medications.count + $1.doctors.count }
+        log = ["Using \(config.summary). Looking up \(items) item\(items == 1 ? "" : "s") across \(work.count) plan\(work.count == 1 ? "" : "s")."]
         completedPlans = 0
-        totalPlans = snapshot.plans.count
+        totalPlans = work.count
         currentPlan = nil
 
         task = Task { [weak self] in
-            await self?.run(report: report, snapshot: snapshot, config: config, client: client,
-                            servers: serverConfigs, context: context)
+            await self?.run(report: report, snapshot: snapshot, work: work, existing: existing, config: config,
+                            client: client, servers: serverConfigs, context: context)
         }
     }
 
@@ -68,6 +80,8 @@ final class LookupRunner {
     private func run(
         report: ComparisonReport,
         snapshot: ReportSnapshot,
+        work: [LookupPlanner.Work],
+        existing: LookupRun?,
         config: ProviderConfig,
         client: any LLMClient,
         servers: [MCPServerConfig],
@@ -85,18 +99,29 @@ final class LookupRunner {
             trimHistory: config.kind != .anthropic,
             effort: "high"
         )
-        var run = LookupRun(provider: config.summary, startedAt: .now, finishedAt: nil, results: [], problems: loaded.problems)
 
-        for plan in snapshot.plans {
+        var run: LookupRun
+        if var earlier = existing {
+            if !earlier.provider.contains(config.summary) { earlier.provider += ", then \(config.summary)" }
+            earlier.updatedAt = .now
+            earlier.problems += loaded.problems
+            run = earlier
+        } else {
+            run = LookupRun(provider: config.summary, startedAt: .now, finishedAt: nil, results: [], problems: loaded.problems)
+        }
+
+        for item in work {
             if Task.isCancelled { break }
-            currentPlan = plan.displayName
-            append("Checking \(plan.displayName)…")
+            currentPlan = item.plan.displayName
+            let what = [
+                item.medications.isEmpty ? nil : "\(item.medications.count) medication\(item.medications.count == 1 ? "" : "s")",
+                item.doctors.isEmpty ? nil : "\(item.doctors.count) doctor\(item.doctors.count == 1 ? "" : "s")",
+            ].compactMap(\.self).joined(separator: " and ")
+            append("Checking \(what) for \(item.plan.displayName)…")
             let job = LookupJob(
-                plan: plan,
-                medications: snapshot.medications.map { MedicationQuery(name: $0.name, dosage: $0.dosage) },
-                doctors: snapshot.doctors.map {
-                    DoctorQuery(name: $0.name, specialty: $0.specialty, practice: $0.practice, location: $0.location)
-                },
+                plan: item.plan,
+                medications: item.medications,
+                doctors: item.doctors,
                 zipCode: snapshot.zipCode,
                 stateCode: snapshot.stateCode,
                 enrollmentType: snapshot.enrollmentType
@@ -104,18 +129,18 @@ final class LookupRunner {
             let result = await agent.run(job) { [weak self] line in
                 await self?.append(line)
             }
-            run.results.append(result)
+            run = LookupPlanner.merge(result, into: run)
             completedPlans += 1
-            if let error = result.error { append("\(plan.displayName): \(error)") }
+            if let error = result.error { append("\(item.plan.displayName): \(error)") }
             report.lookupRun = run
             try? context.save()
         }
 
-        run.finishedAt = Task.isCancelled ? nil : .now
+        run.finishedAt = Task.isCancelled ? run.finishedAt : .now
         report.lookupRun = run
         try? context.save()
         await MCPToolLoader.stop(loaded)
-        append(Task.isCancelled ? "Cancelled." : "Done.")
+        append(Task.isCancelled ? "Cancelled. Finished plans are saved." : "Done.")
         currentPlan = nil
         activeReportID = nil
         task = nil

@@ -10,6 +10,7 @@ func med(_ name: String, fills: Int? = 12, price: Decimal? = nil) -> ReportSnaps
 func finding(_ name: String, covered: TriState = .yes, tier: Int? = nil, perFill: Decimal? = nil,
              confidence: Confidence = .verified) -> MedicationFinding {
     var finding = MedicationFinding.notFound(name, note: "")
+    finding.placeholder = nil // a real, recorded finding
     finding.covered = covered
     finding.tierNumber = tier
     finding.tier = tier.map { "Tier \($0)" }

@@ -58,12 +58,15 @@ struct MedicationFinding: Codable, Sendable, Hashable {
     /// True when the family set this answer themselves (see `FindingOverride`).
     var userConfirmed: Bool?
     var userNote: String?
+    /// True when the app filled this in because the model never recorded the item.
+    var placeholder: Bool?
 
     static func notFound(_ medication: String, note: String) -> MedicationFinding {
         MedicationFinding(medication: medication, covered: .unknown, tier: nil, tierNumber: nil,
                           priorAuthorization: .unknown, stepTherapy: .unknown, quantityLimit: .unknown,
                           memberCostPerFill: nil, costNote: nil, alternatives: nil, sourceURL: nil,
-                          sourceQuote: nil, confidence: .unknown, notes: note, validationNote: nil)
+                          sourceQuote: nil, confidence: .unknown, notes: note, validationNote: nil,
+                          placeholder: true)
     }
 }
 
@@ -79,10 +82,11 @@ struct DoctorFinding: Codable, Sendable, Hashable {
     var validationNote: String?
     var userConfirmed: Bool?
     var userNote: String?
+    var placeholder: Bool?
 
     static func notFound(_ doctor: String, note: String, checkURL: String?) -> DoctorFinding {
         DoctorFinding(doctor: doctor, inNetwork: .unknown, details: note, sourceURL: nil, sourceQuote: nil,
-                      checkURL: checkURL, confidence: .unknown, validationNote: nil)
+                      checkURL: checkURL, confidence: .unknown, validationNote: nil, placeholder: true)
     }
 }
 
@@ -129,6 +133,8 @@ struct LookupRun: Codable, Sendable, Hashable {
     var finishedAt: Date?
     var results: [PlanLookupResult]
     var problems: [String]
+    /// Set when later lookups were added to this run.
+    var updatedAt: Date? = nil
 
     func result(for planKey: String) -> PlanLookupResult? {
         results.first { $0.planKey == planKey }

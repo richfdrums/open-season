@@ -44,7 +44,8 @@ enum ReportComposer {
             ? "ZIP \(snapshot.zipCode)"
             : "ZIP \(snapshot.zipCode) (\(snapshot.countyName) County, \(snapshot.stateCode))"
         out.append("**Plan year \(snapshot.planYear)** · \(location) · \(snapshot.enrollmentType.displayName) · "
-            + "Created \(snapshot.createdAt.formatted(date: .abbreviated, time: .shortened))")
+            + "Created \(snapshot.createdAt.formatted(date: .abbreviated, time: .shortened))"
+            + (snapshot.inputsUpdatedAt.map { " · Family details updated \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""))
         out.append(caveat(context))
 
         guard !snapshot.plans.isEmpty else {
@@ -342,6 +343,7 @@ enum ReportComposer {
         var lines = [
             "- **Model:** \(lookups.provider)",
             "- **When:** \(lookups.startedAt.formatted(date: .abbreviated, time: .shortened))"
+                + (lookups.updatedAt.map { ", updated \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")
                 + (lookups.finishedAt == nil ? " (did not finish)" : ""),
             "- **Tokens:** \(lookups.usage.inputTokens.formatted()) in"
                 + (lookups.usage.cachedInputTokens.map { " (\($0.formatted()) from cache)" } ?? "")

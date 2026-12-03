@@ -2,6 +2,8 @@ import Foundation
 
 /// Everything a report was built from, frozen at creation time so a saved
 /// report always shows what it showed then, even after plan data or settings change.
+/// The family's inputs (people, doctors, medications, usage) can be refreshed later with
+/// "Update from Settings"; plans, premiums and location stay frozen.
 struct ReportSnapshot: Codable, Sendable {
     struct Person: Codable, Sendable, Hashable {
         let name: String
@@ -35,18 +37,99 @@ struct ReportSnapshot: Codable, Sendable {
     let stateCode: String
     let countyName: String
     let enrollmentType: EnrollmentType
-    let family: [Person]
-    let doctors: [DoctorEntry]
-    let medications: [MedicationEntry]
-    let usage: UsageAssumptions
+    var family: [Person]
+    var doctors: [DoctorEntry]
+    var medications: [MedicationEntry]
+    var usage: UsageAssumptions
     /// The baseline (current plan) comes first.
     let plans: [CatalogPlan]
     let baselinePlanKey: String
     var estimates: [PlanCostEstimate]
     let dataCitation: String
+    /// When the family's inputs were last refreshed from Settings (nil: never).
+    var inputsUpdatedAt: Date? = nil
 
     func estimate(for plan: CatalogPlan) -> PlanCostEstimate? {
         estimates.first { $0.planKey == plan.key }
+    }
+
+    var inputs: ReportInputs {
+        ReportInputs(family: family, doctors: doctors, medications: medications, usage: usage)
+    }
+
+    /// A copy with the family's inputs replaced. Plans, premiums and location are unchanged.
+    func withInputs(_ inputs: ReportInputs, updatedAt: Date = .now) -> ReportSnapshot {
+        var copy = self
+        copy.family = inputs.family
+        copy.doctors = inputs.doctors
+        copy.medications = inputs.medications
+        copy.usage = inputs.usage
+        copy.inputsUpdatedAt = updatedAt
+        copy.estimates = plans.map {
+            CostEngine.estimate(plan: $0, enrollmentType: enrollmentType, usage: inputs.usage, medications: inputs.medications)
+        }
+        return copy
+    }
+}
+
+/// The parts of a report that come from the family's settings.
+struct ReportInputs: Sendable, Hashable {
+    var family: [ReportSnapshot.Person]
+    var doctors: [ReportSnapshot.DoctorEntry]
+    var medications: [ReportSnapshot.MedicationEntry]
+    var usage: UsageAssumptions
+
+    /// Reads the current settings.
+    @MainActor
+    static func current(
+        household: Household,
+        members: [FamilyMember],
+        doctors: [Doctor],
+        medications: [Medication],
+        now: Date = .now
+    ) -> ReportInputs {
+        let year = Calendar.current.component(.year, from: now)
+        let names: ([FamilyMember]) -> [String] = { $0.sorted { $0.sortOrder < $1.sortOrder }.map(\.name) }
+        return ReportInputs(
+            family: members.sorted { $0.sortOrder < $1.sortOrder }.map {
+                .init(name: $0.name, relationship: $0.relationship, age: $0.age(in: year))
+            },
+            doctors: doctors.sorted { $0.name < $1.name }.map {
+                .init(name: $0.name, specialty: $0.specialty, practice: $0.practice,
+                      location: $0.location, patients: names($0.patients))
+            },
+            medications: medications.sorted { $0.name < $1.name }.map {
+                .init(name: $0.name, dosage: $0.dosage, notes: $0.notes, takenBy: names($0.patients),
+                      fillsPerYear: $0.fillsPerYear,
+                      pricePerFill: $0.pricePerFill > 0 ? Decimal($0.pricePerFill) : nil)
+            },
+            usage: household.usage
+        )
+    }
+
+    /// Plain-English differences from another set of inputs, e.g. "2 doctors added".
+    func changes(since old: ReportInputs) -> [String] {
+        var lines: [String] = []
+        func describe(_ noun: String, _ plural: String, new: [String], old: [String], changed: Int) {
+            let added = Set(new).subtracting(old).count
+            let removed = Set(old).subtracting(new).count
+            if added > 0 { lines.append("\(added) \(added == 1 ? noun : plural) added") }
+            if removed > 0 { lines.append("\(removed) \(removed == 1 ? noun : plural) removed") }
+            if changed > 0 { lines.append("\(changed) \(changed == 1 ? noun : plural) changed") }
+        }
+        func changedCount<T: Hashable>(_ new: [T], _ old: [T], name: (T) -> String) -> Int {
+            let oldByName = Dictionary(old.map { (name($0), $0) }, uniquingKeysWith: { first, _ in first })
+            return new.filter { item in oldByName[name(item)].map { $0 != item } ?? false }.count
+        }
+        describe("doctor", "doctors", new: doctors.map(\.name), old: old.doctors.map(\.name),
+                 changed: changedCount(doctors, old.doctors, name: \.name))
+        describe("medication", "medications", new: medications.map(\.name), old: old.medications.map(\.name),
+                 changed: changedCount(medications, old.medications, name: \.name))
+        if family.map(\.name) != old.family.map(\.name) || family.map(\.relationship) != old.family.map(\.relationship) {
+            lines.append("family changed")
+        }
+        if usage != old.usage { lines.append("usage assumptions changed") }
+        return lines
     }
 }
 
@@ -64,18 +147,15 @@ extension ReportSnapshot {
         catalog: PlanCatalog,
         now: Date = .now
     ) -> ReportSnapshot {
-        let year = Calendar.current.component(.year, from: now)
-        let names: ([FamilyMember]) -> [String] = { $0.sorted { $0.sortOrder < $1.sortOrder }.map(\.name) }
-
         var plans = baseline.map { [$0] } ?? []
         for plan in comparisons where !plans.contains(where: { $0.key == plan.key }) {
             plans.append(plan)
         }
-        let usage = household.usage
+        let inputs = ReportInputs.current(household: household, members: members, doctors: doctors,
+                                          medications: medications, now: now)
         let estimates = plans.map {
-            CostEngine.estimate(plan: $0, enrollmentType: household.enrollmentType, usage: usage)
+            CostEngine.estimate(plan: $0, enrollmentType: household.enrollmentType, usage: inputs.usage)
         }
-
         return ReportSnapshot(
             title: title,
             createdAt: now,
@@ -84,19 +164,10 @@ extension ReportSnapshot {
             stateCode: household.stateCode,
             countyName: household.countyName,
             enrollmentType: household.enrollmentType,
-            family: members.sorted { $0.sortOrder < $1.sortOrder }.map {
-                Person(name: $0.name, relationship: $0.relationship, age: $0.age(in: year))
-            },
-            doctors: doctors.sorted { $0.name < $1.name }.map {
-                DoctorEntry(name: $0.name, specialty: $0.specialty, practice: $0.practice,
-                            location: $0.location, patients: names($0.patients))
-            },
-            medications: medications.sorted { $0.name < $1.name }.map {
-                MedicationEntry(name: $0.name, dosage: $0.dosage, notes: $0.notes, takenBy: names($0.patients),
-                                fillsPerYear: $0.fillsPerYear,
-                                pricePerFill: $0.pricePerFill > 0 ? Decimal($0.pricePerFill) : nil)
-            },
-            usage: usage,
+            family: inputs.family,
+            doctors: inputs.doctors,
+            medications: inputs.medications,
+            usage: inputs.usage,
             plans: plans,
             baselinePlanKey: baseline?.key ?? "",
             estimates: estimates,
