@@ -86,7 +86,7 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
 
 ## Build order (each step leaves a working app)
 
-1. **Scaffold:** project, SwiftData models, seeded defaults, Settings (household, family, doctors, medications).
+1. ✅ **Scaffold:** project, SwiftData models, seeded defaults, Settings (household, family, doctors, medications).
 2. **Plan catalog:** OPM PUF import, ZIP / county filter, refresh, plan resource registry.
 3. **Cost engine + report view:** deterministic report, Markdown rendering, saved history.
 4. **AI layer:** providers, profiles, Keychain, test connection, agent loop + tools, lookups with sources, overrides.
@@ -99,3 +99,12 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
 - Web search backend for non-Anthropic models.
 - "AWS Ergo": which AWS service is meant (e.g. Amazon Bedrock)?
 - Seed the medications from NOTES.md (Skyrizi, methylphenidate, estrogen patch, Wegovy / Zepbound)? Who takes which?
+
+## Building
+
+```sh
+brew install xcodegen          # once
+xcodegen generate              # after adding/removing files (the .xcodeproj is git-ignored)
+open OpenSeason.xcodeproj      # or build and test from the command line:
+xcodebuild -scheme OpenSeason -destination 'platform=macOS' -derivedDataPath build test
+```
