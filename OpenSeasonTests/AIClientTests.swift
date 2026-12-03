@@ -129,7 +129,7 @@ struct OpenAICompatibleTests {
         #expect(body["max_completion_tokens"] == 500)
         #expect(body["max_tokens"] == nil)
         #expect(body["messages"]?[0]?["role"] == "system")
-        #expect(body["messages"]?[2]?["content"] == .null)
+        #expect(body["messages"]?[2]?["content"] == "", "empty string, not null (Ollama rejects null)")
         #expect(body["messages"]?[2]?["tool_calls"]?[0]?["function"]?["arguments"] == "{\"city\":\"Paris\"}")
         #expect(body["messages"]?[3]?["role"] == "tool")
         #expect(body["messages"]?[3]?["tool_call_id"] == "call_1")
@@ -192,6 +192,27 @@ struct OpenAICompatibleTests {
         await #expect(throws: LLMError.http(status: 403, message: "Free tier is restricted")) {
             try await client(host: host).send(LLMRequest(system: "", messages: [.user("hi")]))
         }
+    }
+
+    @Test func failsFastOnLongRetryAfter() async throws {
+        // OpenCode's free tier: 429 with retry-after of over two hours. Must not look hung.
+        let host = uniqueHost()
+        MockURLProtocol.enqueue(host: host, [.init(
+            status: 429,
+            body: #"{"type":"error","error":{"type":"FreeUsageLimitError","message":"Free usage limit reached."}}"#,
+            headers: ["retry-after": "8095"]
+        )])
+        let start = Date.now
+        do {
+            _ = try await client(host: host).send(LLMRequest(system: "", messages: [.user("hi")]))
+            Issue.record("expected an error")
+        } catch let LLMError.http(status, message) {
+            #expect(status == 429)
+            #expect(message.hasPrefix("Free usage limit reached."))
+            #expect(message.contains("try again in 2 hours"), "\(message)")
+        }
+        #expect(Date.now.timeIntervalSince(start) < 2)
+        #expect(MockURLProtocol.requests(host: host).count == 1, "no retries")
     }
 
     @Test func omitsAuthWithoutKey() async throws {

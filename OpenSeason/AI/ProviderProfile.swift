@@ -30,6 +30,9 @@ final class AIProviderProfile {
     var requiresAPIKey: Bool
     var notes: String
     var createdAt: Date
+    /// Changed whenever the Keychain key is saved or removed, so views showing
+    /// key status refresh (the Keychain itself isn't observable).
+    var keyUpdatedAt: Date?
 
     init(preset: ProviderPreset, createdAt: Date = .now) {
         self.profileID = UUID()
@@ -51,7 +54,10 @@ final class AIProviderProfile {
 
     var keychainAccount: String { "provider-\(profileID.uuidString)" }
 
-    var hasAPIKey: Bool { Keychain.get(account: keychainAccount)?.isEmpty == false }
+    var hasAPIKey: Bool {
+        _ = keyUpdatedAt // read so SwiftUI re-renders when the key changes
+        return Keychain.get(account: keychainAccount)?.isEmpty == false
+    }
 
     /// A Sendable copy of the settings, with the API key read from the Keychain.
     func config(apiKeyOverride: String? = nil) -> ProviderConfig {

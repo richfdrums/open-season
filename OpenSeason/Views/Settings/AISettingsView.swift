@@ -106,6 +106,7 @@ private struct ProviderEditor: View {
     @State private var loadingModels = false
     @State private var checks: [ConnectionCheck] = []
     @State private var testing = false
+    @State private var testTask: Task<Void, Never>?
     @State private var saveError: String?
 
     init(profile: AIProviderProfile?) {
@@ -198,9 +199,14 @@ private struct ProviderEditor: View {
                 }
                 Section {
                     HStack {
-                        Button(testing ? "Testing…" : "Test Connection") { Task { await test() } }
-                            .disabled(testing || model.isEmpty)
-                        if testing { ProgressView().controlSize(.small) }
+                        Button(testing ? "Testing…" : "Test Connection") {
+                            testTask = Task { await test() }
+                        }
+                        .disabled(testing || model.isEmpty)
+                        if testing {
+                            ProgressView().controlSize(.small)
+                            Button("Cancel") { testTask?.cancel() }
+                        }
                     }
                     ForEach(checks) { check in
                         Label {
@@ -267,10 +273,28 @@ private struct ProviderEditor: View {
         testing = true
         checks = []
         defer { testing = false }
+        let client: any LLMClient
         do {
-            checks = await ConnectionTester.run(try LLMClientFactory.make(draftConfig))
+            client = try LLMClientFactory.make(draftConfig)
         } catch {
             checks = [ConnectionCheck(title: "Setup", passed: false, detail: error.localizedDescription)]
+            return
+        }
+        // Stop after 3 minutes (local models can be slow to load), or when cancelled.
+        let results = await withTaskGroup(of: [ConnectionCheck]?.self) { group in
+            group.addTask { await ConnectionTester.run(client) }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(180))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        if Task.isCancelled {
+            checks = [ConnectionCheck(title: "Test", passed: false, detail: "Cancelled.")]
+        } else {
+            checks = results ?? [ConnectionCheck(title: "Test", passed: false, detail: "No answer within 3 minutes.")]
         }
     }
 
@@ -294,8 +318,10 @@ private struct ProviderEditor: View {
             let typed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
             if !typed.isEmpty {
                 try Keychain.set(typed, account: target.keychainAccount)
+                target.keyUpdatedAt = .now
             } else if removeSavedKey {
                 Keychain.delete(account: target.keychainAccount)
+                target.keyUpdatedAt = .now
             }
             try context.save()
             dismiss()

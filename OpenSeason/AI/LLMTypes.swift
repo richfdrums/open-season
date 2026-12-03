@@ -109,10 +109,13 @@ enum LLMError: LocalizedError, Equatable {
     }
 }
 
-/// Sends HTTP requests with retries for rate limits and server errors.
+/// Sends HTTP requests with retries for brief rate limits and server errors.
 struct HTTPTransport: Sendable {
     var session: URLSession = .shared
     var maxRetries = 3
+    /// Longest server-requested wait we retry after. Longer waits (e.g. a used-up
+    /// quota) fail at once, so the user sees the reason instead of a spinner.
+    var maxRetryWait: Double = 20
 
     func send(_ request: URLRequest) async throws -> Data {
         var attempt = 0
@@ -122,16 +125,24 @@ struct HTTPTransport: Sendable {
             let status = http?.statusCode ?? 0
             if (200..<300).contains(status) { return data }
 
+            let retryAfter = http?.value(forHTTPHeaderField: "retry-after").flatMap(Double.init)
             let retryable = status == 408 || status == 429 || status >= 500
-            if retryable, attempt < maxRetries {
-                let retryAfter = http?.value(forHTTPHeaderField: "retry-after").flatMap(Double.init)
-                let delay = min(retryAfter ?? pow(2, Double(attempt)) * 2, 30)
+            if retryable, attempt < maxRetries, (retryAfter ?? 0) <= maxRetryWait {
+                let delay = min(retryAfter ?? pow(2, Double(attempt)) * 2, maxRetryWait)
                 try await Task.sleep(for: .seconds(delay))
                 attempt += 1
                 continue
             }
-            throw LLMError.http(status: status, message: Self.errorMessage(from: data))
+            var message = Self.errorMessage(from: data)
+            if let retryAfter, retryAfter > maxRetryWait {
+                message += " (the server says to try again in \(Self.describeWait(retryAfter)))"
+            }
+            throw LLMError.http(status: status, message: message)
         }
+    }
+
+    static func describeWait(_ seconds: Double) -> String {
+        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, maximumUnitCount: 2))
     }
 
     /// Pulls a readable message out of an error body (`{"error": {"message": ...}}` and variants).

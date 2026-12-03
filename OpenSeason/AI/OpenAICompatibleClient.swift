@@ -45,9 +45,10 @@ struct OpenAICompatibleClient: LLMClient {
             case .user(let text):
                 messages.append(["role": "user", "content": .string(text)])
             case .assistant(let turn):
+                // Empty string, not null: some servers (e.g. Ollama) reject null content.
                 var object: [String: JSONValue] = [
                     "role": "assistant",
-                    "content": turn.text.isEmpty ? .null : .string(turn.text),
+                    "content": .string(turn.text),
                 ]
                 if !turn.toolCalls.isEmpty {
                     object["tool_calls"] = .array(turn.toolCalls.map { call in
