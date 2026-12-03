@@ -18,7 +18,10 @@ struct SettingsView: View {
             Tab("Usage", systemImage: "chart.bar") {
                 UsageSettingsView()
             }
+            Tab("AI", systemImage: "sparkles") {
+                AISettingsView()
+            }
         }
-        .frame(width: 680, height: 500)
+        .frame(width: 680, height: 560)
     }
 }

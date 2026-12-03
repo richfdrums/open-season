@@ -43,7 +43,7 @@ enum DefaultHousehold {
 /// existing stores get new defaults, and user edits and deletions stay as they are.
 @MainActor
 enum DefaultDataSeeder {
-    static let currentVersion = 3
+    static let currentVersion = 4
 
     /// Plan name written by seed version 1, before the plan option was known.
     static let versionOneCurrentPlanName = "BCBS FEP Blue"
@@ -85,6 +85,16 @@ enum DefaultDataSeeder {
             // Link the default current plan to its catalog entry.
             if household.currentPlanKey.isEmpty && household.currentPlanName == DefaultHousehold.currentPlanName {
                 household.currentPlanKey = DefaultHousehold.currentPlanKey
+            }
+            changed = true
+        }
+
+        if household.seedVersion < 4 {
+            // Default AI providers: OpenCode Zen (free DeepSeek) first, so it is the default; Ollama second.
+            if try context.fetchCount(FetchDescriptor<AIProviderProfile>()) == 0 {
+                let now = Date.now
+                context.insert(AIProviderProfile(preset: .openCodeZen, createdAt: now))
+                context.insert(AIProviderProfile(preset: .ollama, createdAt: now.addingTimeInterval(1)))
             }
             changed = true
         }

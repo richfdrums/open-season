@@ -23,6 +23,11 @@ targets:
     sources: [OpenSeason]
     dependencies:
       - package: ZIPFoundation
+    info:
+      path: OpenSeason/Info.plist
+      properties:
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.openseason.OpenSeason

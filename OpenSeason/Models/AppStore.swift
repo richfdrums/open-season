@@ -10,6 +10,7 @@ enum AppStore {
             Doctor.self,
             Medication.self,
             ComparisonReport.self,
+            AIProviderProfile.self,
         ])
     }
 
