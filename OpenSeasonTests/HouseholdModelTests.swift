@@ -21,7 +21,64 @@ struct DefaultDataSeederTests {
         let household = try #require(households.first)
         #expect(household.zipCode == "22102")
         #expect(household.enrollmentType == .selfAndFamily)
-        #expect(household.currentPlanName == "BCBS FEP Blue")
+        #expect(household.currentPlanName == "BCBS FEP Blue Basic")
+        #expect(household.seedVersion == DefaultDataSeeder.currentVersion)
+    }
+
+    @Test func seedsMedicationsLinkedToFamily() throws {
+        try DefaultDataSeeder.seedIfNeeded(in: context)
+
+        let medications = try context.fetch(FetchDescriptor<Medication>(sortBy: [SortDescriptor(\.name)]))
+        let takenBy = Dictionary(uniqueKeysWithValues: medications.map { ($0.name, $0.patients.map(\.name)) })
+        #expect(takenBy == [
+            "Climara Pro": ["Dana"],
+            "Methylphenidate": ["Quinn"],
+            "Skyrizi": ["Pat"],
+            "Wegovy": ["Pat"],
+        ])
+        let pat = try #require(try context.fetch(FetchDescriptor<FamilyMember>()).first { $0.name == "Pat" })
+        #expect(Set(pat.medications.map(\.name)) == ["Skyrizi", "Wegovy"])
+    }
+
+    @Test func upgradesVersionOneStore() throws {
+        // A store seeded by version 1: household + family, old plan name, no medications.
+        let household = Household(zipCode: "22102", enrollmentType: .selfAndFamily, currentPlanName: "BCBS FEP Blue")
+        context.insert(household)
+        context.insert(FamilyMember(name: "Pat", relationship: .spouse, birthYear: 1975, sortOrder: 0))
+        try context.save()
+
+        #expect(try DefaultDataSeeder.seedIfNeeded(in: context))
+
+        #expect(household.currentPlanName == "BCBS FEP Blue Basic")
+        #expect(household.seedVersion == DefaultDataSeeder.currentVersion)
+        #expect(try context.fetchCount(FetchDescriptor<Household>()) == 1)
+        #expect(try context.fetchCount(FetchDescriptor<FamilyMember>()) == 1)
+        let skyrizi = try #require(try context.fetch(FetchDescriptor<Medication>()).first { $0.name == "Skyrizi" })
+        #expect(skyrizi.patients.map(\.name) == ["Pat"])
+    }
+
+    @Test func upgradeKeepsCustomPlanAndExistingMedication() throws {
+        let household = Household(zipCode: "22102", enrollmentType: .selfAndFamily, currentPlanName: "GEHA Standard")
+        context.insert(household)
+        context.insert(Medication(name: "skyrizi", dosage: "my dose"))
+        try context.save()
+
+        try DefaultDataSeeder.seedIfNeeded(in: context)
+
+        #expect(household.currentPlanName == "GEHA Standard")
+        let skyrizis = try context.fetch(FetchDescriptor<Medication>()).filter { $0.name.lowercased() == "skyrizi" }
+        #expect(skyrizis.map(\.dosage) == ["my dose"])
+        #expect(try context.fetchCount(FetchDescriptor<Medication>()) == 4)
+    }
+
+    @Test func deletedDefaultsStayDeleted() throws {
+        try DefaultDataSeeder.seedIfNeeded(in: context)
+        let wegovy = try #require(try context.fetch(FetchDescriptor<Medication>()).first { $0.name == "Wegovy" })
+        context.delete(wegovy)
+        try context.save()
+
+        #expect(try DefaultDataSeeder.seedIfNeeded(in: context) == false)
+        #expect(try context.fetch(FetchDescriptor<Medication>()).contains { $0.name == "Wegovy" } == false)
     }
 
     @Test func seedsFamilyInOrderWithAges() throws {
@@ -39,6 +96,7 @@ struct DefaultDataSeederTests {
         #expect(try DefaultDataSeeder.seedIfNeeded(in: context) == false)
         #expect(try context.fetchCount(FetchDescriptor<Household>()) == 1)
         #expect(try context.fetchCount(FetchDescriptor<FamilyMember>()) == 4)
+        #expect(try context.fetchCount(FetchDescriptor<Medication>()) == 4)
     }
 
     @Test func doesNotReseedAfterUserEdits() throws {

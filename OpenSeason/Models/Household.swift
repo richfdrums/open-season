@@ -26,6 +26,8 @@ final class Household {
     /// Free text until the plan catalog exists (build step 2).
     var currentPlanName: String
     var createdAt: Date
+    /// The last `DefaultDataSeeder` version applied to this store.
+    var seedVersion: Int = 0
 
     init(
         zipCode: String,
