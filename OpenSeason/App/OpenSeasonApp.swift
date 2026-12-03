@@ -5,6 +5,7 @@ import SwiftUI
 struct OpenSeasonApp: App {
     private let container: ModelContainer
     @State private var catalogStore: CatalogStore
+    @State private var lookupRunner = LookupRunner()
 
     init() {
         do {
@@ -28,6 +29,7 @@ struct OpenSeasonApp: App {
         }
         .modelContainer(container)
         .environment(catalogStore)
+        .environment(lookupRunner)
 
         Settings {
             SettingsView()
@@ -35,5 +37,6 @@ struct OpenSeasonApp: App {
         }
         .modelContainer(container)
         .environment(catalogStore)
+        .environment(lookupRunner)
     }
 }

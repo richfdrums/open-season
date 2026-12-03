@@ -202,6 +202,10 @@ struct LookupAgent: Sendable {
         }
 
         while turns < maxTurns {
+            if Task.isCancelled {
+                errorMessage = "Cancelled."
+                break
+            }
             turns += 1
             let request = LLMRequest(
                 system: LookupPrompts.system,
@@ -244,9 +248,15 @@ struct LookupAgent: Sendable {
             let results = await Self.execute(response.turn.toolCalls, with: toolBox)
             messages.append(.toolResults(results))
 
-            if await collector.missing.isEmpty {
+            let missing = await collector.missing
+            if missing.isEmpty {
                 await note("\(job.plan.displayName): all items recorded.")
                 break
+            }
+            // Near the step limit, ask the model to record what it has rather than keep reading.
+            let remaining = maxTurns - turns
+            if remaining == 3 || remaining == 1 {
+                messages.append(.user(LookupPrompts.wrapUp(remainingSteps: remaining, missing: missing)))
             }
         }
         if turns >= maxTurns, errorMessage == nil, await !collector.missing.isEmpty {
@@ -306,7 +316,7 @@ struct LookupAgent: Sendable {
 }
 
 enum LookupPrompts {
-    static let system = """
+    static var system: String { """
     You research US Federal Employees Health Benefits (FEHB) plans for one family. You check one plan at a time: \
     whether the family's medications are covered (and how), and whether their doctors are in the plan's network.
 
@@ -323,8 +333,13 @@ enum LookupPrompts {
     evidence. Use "unknown" when you could not find it. Unknown is better than a guess.
     - Provider directories are often interactive search tools you cannot operate. If you cannot confirm a doctor, \
     record "unknown", explain briefly, and give check_url so the family can look it up.
+    - Busy pages have many links; call fetch_url with links_containing (for example "pdf" or "formulary") to see \
+    the ones you need. Only fetch URLs you have actually seen in a page or the task; never guess one.
+    - search_document looks inside ONE document. Give it a single drug name (brand, then generic), not a sentence.
+    - The "drug list" link may be an interactive lookup tool rather than a list. If so, look through its links     and the plan's pharmacy pages for a downloadable drug list (formulary), usually a PDF with the year in its     name. Plans often have separate lists for each option (for example Standard vs. Basic).
+    - If a web search tool is available, you may use it to find the plan's \(OPMSource.planYear) drug list. Prefer     the plan's own website over third-party sites.
     - Be efficient: prefer search_document over reading whole documents. Stop when everything is recorded.
-    """
+    """ }
 
     static func task(_ job: LookupJob) -> String {
         let plan = job.plan
@@ -363,6 +378,11 @@ enum LookupPrompts {
             }
         }
         return lines.joined(separator: "\n")
+    }
+
+    static func wrapUp(remainingSteps: Int, missing: [String]) -> String {
+        "You have \(remainingSteps) step\(remainingSteps == 1 ? "" : "s") left. Stop researching and record findings now for: "
+            + "\(missing.joined(separator: ", ")). Use what you have already read; use confidence \"unknown\" where you found nothing."
     }
 
     static func nudge(missing: [String]) -> String {

@@ -1,7 +1,6 @@
 import Foundation
 
-/// Yearly cost estimate for one plan. Medical services only: prescription drug
-/// costs come from AI lookups (build step 4).
+/// Yearly cost estimate for one plan.
 struct PlanCostEstimate: Codable, Sendable, Hashable {
     struct ServiceLine: Codable, Sendable, Hashable {
         let service: CareService
@@ -10,9 +9,19 @@ struct PlanCostEstimate: Codable, Sendable, Hashable {
         let memberPays: Decimal
     }
 
+    /// One medication's yearly cost on this plan, if it can be estimated.
+    struct DrugLine: Codable, Sendable, Hashable {
+        let medication: String
+        let fillsPerYear: Int
+        /// Nil when there isn't enough information (see `basis`).
+        let memberPaysPerYear: Decimal?
+        /// How the number was worked out, or why it couldn't be.
+        let basis: String
+    }
+
     struct ScenarioCost: Codable, Sendable, Hashable {
         let lines: [ServiceLine]
-        /// Out-of-pocket for medical services, after the deductible and the out-of-pocket cap.
+        /// Out-of-pocket for medical services and drugs, after deductibles and out-of-pocket caps.
         let outOfPocket: Decimal
         let reachedOutOfPocketMax: Bool
         /// Premium + out-of-pocket − account credit.
@@ -33,9 +42,21 @@ struct PlanCostEstimate: Codable, Sendable, Hashable {
     /// Premium + medical out-of-pocket max (+ separate Rx max) − HSA contribution.
     let worstCase: Decimal?
     let notes: [String]
+    /// Optional so estimates saved before drug costs existed still load.
+    var drugLines: [DrugLine]? = nil
 
     func total(_ scenario: UsageScenario) -> Decimal? {
         annualPremium == nil ? nil : scenarios[scenario]?.total
+    }
+
+    /// Sum of the drug costs that could be estimated (before out-of-pocket caps).
+    var knownDrugCost: Decimal {
+        (drugLines ?? []).compactMap(\.memberPaysPerYear).reduce(0, +)
+    }
+
+    /// Medications whose cost couldn't be estimated.
+    var unpricedDrugs: [String] {
+        (drugLines ?? []).filter { $0.memberPaysPerYear == nil }.map(\.medication)
     }
 }
 
@@ -44,14 +65,19 @@ struct PlanCostEstimate: Codable, Sendable, Hashable {
 /// - Copays: the member pays the copay; the deductible does not apply.
 /// - Coinsurance: the member pays the full allowed cost until the deductible is met,
 ///   then the coinsurance percentage.
-/// - Out-of-pocket spending is capped at the plan's out-of-pocket maximum.
+/// - Drugs: the plan's stated cost per fill if a lookup found one; otherwise the copay or
+///   coinsurance of the drug's tier. Coinsurance needs a price per fill.
+/// - Out-of-pocket spending is capped at the plan's out-of-pocket maximum. If the plan has a
+///   separate prescription maximum, drugs are capped by that instead.
 /// - HSA contributions count as money back. HRA contributions can only pay
 ///   out-of-pocket costs, so they offset at most what was spent.
 enum CostEngine {
     static func estimate(
         plan: CatalogPlan,
         enrollmentType: EnrollmentType,
-        usage: UsageAssumptions
+        usage: UsageAssumptions,
+        medications: [ReportSnapshot.MedicationEntry] = [],
+        findings: [MedicationFinding] = []
     ) -> PlanCostEstimate {
         let benefits = plan.benefits
         var notes: [String] = []
@@ -71,6 +97,9 @@ enum CostEngine {
             : CostShare.amount(opmText: benefits["Medical account contribution (\(KeyBenefits.label(enrollmentType)))"]) ?? 0
         let isHSA = accountType?.lowercased().contains("savings") ?? false
 
+        let drugLines = medications.map { drugLine(for: $0, plan: plan, findings: findings) }
+        let drugCost = drugLines.compactMap(\.memberPaysPerYear).reduce(0, +)
+
         var scenarios: [UsageScenario: PlanCostEstimate.ScenarioCost] = [:]
         for scenario in UsageScenario.allCases {
             var deductibleLeft = deductible
@@ -80,7 +109,7 @@ enum CostEngine {
                 let visits = assumption.visits(scenario)
                 let text = benefits[service.benefitColumn]
                 let share = CostShare(opmText: text)
-                if case .unknown(let raw) = share, visits > 0 {
+                if case .unknown(let raw) = share, visits > 0, scenario == .expected {
                     notes.append("\(service.displayName): couldn't read \"\(raw)\"; counted the full visit cost.")
                 }
                 var pays: Decimal = 0
@@ -101,14 +130,24 @@ enum CostEngine {
                 lines.append(.init(service: service, visits: visits, costShare: text ?? "—", memberPays: rounded(pays)))
             }
 
-            let spent = lines.reduce(Decimal(0)) { $0 + $1.memberPays }
-            let capped = outOfPocketMax.map { min(spent, $0) } ?? spent
-            let credit = isHSA ? contribution : min(contribution, capped)
+            let medical = lines.reduce(Decimal(0)) { $0 + $1.memberPays }
+            let outOfPocket: Decimal
+            let reachedMax: Bool
+            if let rxMax {
+                let cappedMedical = outOfPocketMax.map { min(medical, $0) } ?? medical
+                outOfPocket = cappedMedical + min(drugCost, rxMax)
+                reachedMax = outOfPocketMax.map { medical >= $0 } ?? false || drugCost >= rxMax
+            } else {
+                let spent = medical + drugCost
+                outOfPocket = outOfPocketMax.map { min(spent, $0) } ?? spent
+                reachedMax = outOfPocketMax.map { spent >= $0 } ?? false
+            }
+            let credit = isHSA ? contribution : min(contribution, outOfPocket)
             scenarios[scenario] = .init(
                 lines: lines,
-                outOfPocket: capped,
-                reachedOutOfPocketMax: outOfPocketMax.map { spent >= $0 } ?? false,
-                total: rounded((premium ?? 0) + capped - credit)
+                outOfPocket: rounded(outOfPocket),
+                reachedOutOfPocketMax: reachedMax,
+                total: rounded((premium ?? 0) + outOfPocket - credit)
             )
         }
 
@@ -127,8 +166,58 @@ enum CostEngine {
             accountContribution: contribution,
             scenarios: scenarios,
             worstCase: worstCase,
-            notes: notes
+            notes: notes,
+            drugLines: drugLines
         )
+    }
+
+    static func drugLine(
+        for medication: ReportSnapshot.MedicationEntry,
+        plan: CatalogPlan,
+        findings: [MedicationFinding]
+    ) -> PlanCostEstimate.DrugLine {
+        let fills = max(0, medication.fillsPerYear ?? 12)
+        let price = medication.pricePerFill
+        func line(_ yearly: Decimal?, _ basis: String) -> PlanCostEstimate.DrugLine {
+            .init(medication: medication.name, fillsPerYear: fills, memberPaysPerYear: yearly.map(rounded), basis: basis)
+        }
+
+        guard let finding = findings.first(where: { $0.medication.lowercased() == medication.name.lowercased() }) else {
+            return line(nil, "Coverage not checked")
+        }
+        switch finding.covered {
+        case .unknown:
+            return line(nil, "Coverage unknown")
+        case .no:
+            guard let price else { return line(nil, "Not covered; add a price per fill to estimate") }
+            return line(price * Decimal(fills), "Not covered: full price × \(fills) fills")
+        case .yes:
+            break
+        }
+        if let perFill = finding.memberCostPerFill {
+            return line(perFill * Decimal(fills), "\(ReportComposer.money(perFill)) per fill (plan document) × \(fills)")
+        }
+        guard let tier = finding.tierNumber,
+              let tierText = plan.benefits.drugTiers.first(where: { $0.tier == tier })?.description
+        else { return line(nil, "Covered, but the tier wasn't found") }
+
+        // OPM tier text looks like "Preferred Brand - 35% Coinsurance".
+        let costText = tierText.components(separatedBy: " - ").last ?? tierText
+        switch CostShare(opmText: costText) {
+        case .copay(let amount):
+            return line(amount * Decimal(fills), "Tier \(tier) copay \(ReportComposer.money(amount)) × \(fills) fills")
+        case .nothing:
+            return line(0, "Tier \(tier): no cost")
+        case .coinsurance(let rate):
+            let percent = NSDecimalNumber(decimal: rate * 100).intValue
+            guard let price else {
+                return line(nil, "Tier \(tier): \(percent)% coinsurance; add a price per fill to estimate")
+            }
+            return line(price * rate * Decimal(fills),
+                        "Tier \(tier): \(percent)% of \(ReportComposer.money(price)) × \(fills) fills")
+        case .unknown:
+            return line(nil, "Tier \(tier) cost not stated (\(tierText))")
+        }
     }
 
     static func rounded(_ value: Decimal) -> Decimal {

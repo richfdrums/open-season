@@ -1,10 +1,43 @@
 import Foundation
 
-/// Writes the deterministic comparison report as Markdown (GitHub-flavored tables).
+/// Writes the comparison report as Markdown (GitHub-flavored tables). Deterministic: the
+/// same snapshot, lookups and overrides always give the same report.
 enum ReportComposer {
-    static func markdown(for snapshot: ReportSnapshot) -> String {
+    /// Inputs after lookups and overrides are applied.
+    struct Context {
+        var snapshot: ReportSnapshot
+        let lookups: LookupRun?
+        let findings: [String: ResolvedFindings]
+        let hasOverrides: Bool
+
+        var checked: Bool { lookups != nil || hasOverrides }
+
+        func findings(for plan: CatalogPlan) -> ResolvedFindings {
+            findings[plan.key] ?? ResolvedFindings(medications: [], doctors: [])
+        }
+    }
+
+    static func context(for snapshot: ReportSnapshot, lookups: LookupRun?, overrides: [OverrideValue]) -> Context {
+        let planKeys = Set(snapshot.plans.map(\.key))
+        let relevant = overrides.filter { planKeys.contains($0.planKey) }
+        var findings: [String: ResolvedFindings] = [:]
+        for plan in snapshot.plans {
+            findings[plan.key] = ResolvedFindings.resolve(plan: plan, snapshot: snapshot, run: lookups, overrides: relevant)
+        }
+        var snapshot = snapshot
+        snapshot.estimates = snapshot.plans.map { plan in
+            CostEngine.estimate(
+                plan: plan, enrollmentType: snapshot.enrollmentType, usage: snapshot.usage,
+                medications: snapshot.medications, findings: findings[plan.key]?.medications ?? []
+            )
+        }
+        return Context(snapshot: snapshot, lookups: lookups, findings: findings, hasOverrides: !relevant.isEmpty)
+    }
+
+    static func markdown(for snapshot: ReportSnapshot, lookups: LookupRun? = nil, overrides: [OverrideValue] = []) -> String {
+        let context = context(for: snapshot, lookups: lookups, overrides: overrides)
+        let snapshot = context.snapshot
         var out: [String] = []
-        let plans = snapshot.plans
 
         out.append("# \(snapshot.title)")
         let location = snapshot.countyName.isEmpty
@@ -12,35 +45,52 @@ enum ReportComposer {
             : "ZIP \(snapshot.zipCode) (\(snapshot.countyName) County, \(snapshot.stateCode))"
         out.append("**Plan year \(snapshot.planYear)** · \(location) · \(snapshot.enrollmentType.displayName) · "
             + "Created \(snapshot.createdAt.formatted(date: .abbreviated, time: .shortened))")
-        out.append("""
-        > **About these numbers.** Premiums are exact (OPM data). Other costs are estimates from your usage \
-        assumptions, for medical visits only. **Prescription drug costs and doctor networks are not checked yet.** \
-        Before you decide, confirm details in each plan's official brochure.
-        """)
+        out.append(caveat(context))
 
-        guard !plans.isEmpty else {
+        guard !snapshot.plans.isEmpty else {
             out.append("_No plans selected._")
             return out.joined(separator: "\n\n")
         }
 
         out.append(bottomLine(snapshot))
         out.append("## At a glance")
-        out.append(glanceTable(snapshot))
+        out.append(glanceTable(context))
+        out.append("## Medications")
+        out.append(medications(context))
+        out.append("## Doctors")
+        out.append(doctors(context))
         out.append("## Key benefits (in-network)")
         out.append(benefitsTable(snapshot))
         out.append("## Expected-use costs by service")
         out.append(serviceTable(snapshot))
         out.append(assumptions(snapshot))
-        out.append("## Medications")
-        out.append(medications(snapshot))
-        out.append("## Doctors")
-        out.append(doctors(snapshot))
+        if let lookups = context.lookups {
+            out.append("## About the AI lookups")
+            out.append(lookupDetails(lookups, snapshot: snapshot))
+        }
         out.append("## Notes and sources")
         out.append(sources(snapshot))
         return out.joined(separator: "\n\n") + "\n"
     }
 
     // MARK: - Sections
+
+    static func caveat(_ context: Context) -> String {
+        guard let lookups = context.lookups else {
+            return """
+            > **About these numbers.** Premiums are exact (OPM data). Other costs are estimates from your usage \
+            assumptions. **Drug coverage and doctor networks are not checked yet**: use **Run AI Lookups**, or check \
+            the links below. Before you decide, confirm details in each plan's official brochure.
+            """
+        }
+        return """
+        > **About these numbers.** Premiums are exact (OPM data). Other costs are estimates. Drug coverage and \
+        doctor networks were checked by AI (\(lookups.provider), \(lookups.startedAt.formatted(date: .abbreviated, time: .shortened))). \
+        Each finding says how sure it is: **verified** means an official plan document says so and the app checked \
+        the quote; **likely** means indirect evidence; **unknown** means not found. Answers you set yourself say \
+        **you confirmed**. Before you decide, confirm details in each plan's official brochure.
+        """
+    }
 
     static func bottomLine(_ snapshot: ReportSnapshot) -> String {
         let rows = snapshot.plans.compactMap { plan -> (plan: CatalogPlan, estimate: PlanCostEstimate)? in
@@ -70,10 +120,15 @@ enum ReportComposer {
         if let (plan, amount) = best({ $0.annualPremium }) {
             lines.append("- **Lowest premium:** \(plan.displayName): \(money(amount)) a year\(versus(plan, amount) { $0.annualPremium }).")
         }
+        let unpriced = Set(rows.flatMap(\.estimate.unpricedDrugs))
+        if !unpriced.isEmpty {
+            lines.append("- **Not in the totals:** drug costs that couldn't be estimated (\(unpriced.sorted().joined(separator: ", "))). See Medications.")
+        }
         return lines.joined(separator: "\n")
     }
 
-    static func glanceTable(_ snapshot: ReportSnapshot) -> String {
+    static func glanceTable(_ context: Context) -> String {
+        let snapshot = context.snapshot
         let estimates = snapshot.plans.map { snapshot.estimate(for: $0) }
         let baselineEstimate = snapshot.plans.firstIndex { $0.key == snapshot.baselinePlanKey }.flatMap { estimates[$0] }
 
@@ -83,6 +138,22 @@ enum ReportComposer {
             $0.rate(for: snapshot.enrollmentType)?.employeePays.map(money) ?? "—"
         })
         rows.append(["Your premium, year"] + estimates.map { $0?.annualPremium.map(money) ?? "—" })
+        if !snapshot.medications.isEmpty {
+            rows.append(["Drug costs, year"] + estimates.map { estimate in
+                guard let estimate else { return "—" }
+                let unknown = estimate.unpricedDrugs.count
+                let known = money(estimate.knownDrugCost)
+                return unknown == 0 ? known : "\(known) + \(unknown) not estimated"
+            })
+        }
+        if context.checked, !snapshot.doctors.isEmpty {
+            rows.append(["Doctors in network"] + snapshot.plans.map { plan in
+                let doctors = context.findings(for: plan).doctors
+                let yes = doctors.filter { $0.inNetwork == .yes }.count
+                let unknown = doctors.filter { $0.inNetwork == .unknown }.count
+                return "\(yes) of \(doctors.count)" + (unknown > 0 ? " (\(unknown) unknown)" : "")
+            })
+        }
         rows.append(["Est. total, low use"] + estimates.map { $0?.total(.low).map(money) ?? "—" })
         rows.append(["**Est. total, expected use**"] + estimates.map { $0?.total(.expected).map { "**\(money($0))**" } ?? "—" })
         rows.append(["Worst case"] + estimates.map { $0?.worstCase.map(money) ?? "—" })
@@ -95,6 +166,106 @@ enum ReportComposer {
         return table(header: [""] + snapshot.plans.map { planHeader($0, snapshot) }, rows: rows)
     }
 
+    static func medications(_ context: Context) -> String {
+        let snapshot = context.snapshot
+        guard !snapshot.medications.isEmpty else { return "_No medications listed._" }
+        let plans = snapshot.plans
+        var lines: [String] = []
+
+        if !context.checked {
+            lines.append("Coverage for each medication is **not checked yet**. Use **Run AI Lookups**, or check each plan's drug list:")
+            lines.append("")
+            lines.append(table(
+                header: ["Medication", "Taken by"],
+                rows: snapshot.medications.map { [$0.name + ($0.dosage.isEmpty ? "" : " (\($0.dosage))"), people($0.takenBy)] }
+            ))
+            lines.append("")
+            lines.append(links(snapshot) { $0.formularyURL } label: { "Drug list" })
+            return lines.joined(separator: "\n")
+        }
+
+        lines.append("### Coverage")
+        lines.append(table(
+            header: ["Medication"] + plans.map { planHeader($0, snapshot) },
+            rows: snapshot.medications.enumerated().map { index, entry in
+                ["**\(entry.name)**<br>\(people(entry.takenBy))"] + plans.map { plan in
+                    medicationCell(context.findings(for: plan).medications[index])
+                }
+            }
+        ))
+        lines.append("")
+        lines.append("### Estimated drug costs")
+        lines.append(table(
+            header: ["Medication (fills/year)"] + plans.map { planHeader($0, snapshot) },
+            rows: snapshot.medications.map { entry in
+                ["\(entry.name) (\(entry.fillsPerYear ?? 12))"] + plans.map { plan in
+                    guard let line = snapshot.estimate(for: plan)?.drugLines?.first(where: { $0.medication == entry.name }) else { return "—" }
+                    return line.memberPaysPerYear.map { "**\(money($0))**<br>\(line.basis)" } ?? "—<br>\(line.basis)"
+                }
+            }
+        ))
+        if snapshot.medications.contains(where: { $0.pricePerFill == nil }) {
+            lines.append("")
+            lines.append("_For drugs with coinsurance, add a price per fill in Settings → Medications to include them in the totals._")
+        }
+        lines.append("")
+        lines.append("### Medication details and sources")
+        for plan in plans {
+            lines.append("")
+            lines.append("**\(plan.displayName)**")
+            for finding in context.findings(for: plan).medications {
+                lines.append("- " + findingDetail(
+                    name: finding.medication, notes: [finding.costNote, finding.notes.nonEmpty, finding.alternatives.map { "Alternatives: \($0)" }],
+                    sourceURL: finding.sourceURL, quote: finding.sourceQuote, validationNote: finding.validationNote,
+                    userConfirmed: finding.userConfirmed == true, userNote: finding.userNote
+                ))
+            }
+            if let url = plan.formularyURL.webURL { lines.append("- [Plan drug list](\(url.absoluteString))") }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static func doctors(_ context: Context) -> String {
+        let snapshot = context.snapshot
+        guard !snapshot.doctors.isEmpty else {
+            return "_No doctors listed yet. Add them in Settings → Doctors._\n\n"
+                + links(snapshot) { $0.providerDirectoryURL } label: { "Provider directory" }
+        }
+        let plans = snapshot.plans
+        if !context.checked {
+            return [
+                "Network status for each doctor is **not checked yet**. Use **Run AI Lookups**, or check each plan's provider directory:",
+                "",
+                table(header: ["Doctor", "Type", "Sees"], rows: snapshot.doctors.map { [$0.name, $0.specialty, people($0.patients)] }),
+                "",
+                links(snapshot) { $0.providerDirectoryURL } label: { "Provider directory" },
+            ].joined(separator: "\n")
+        }
+
+        var lines = [table(
+            header: ["Doctor"] + plans.map { planHeader($0, snapshot) },
+            rows: snapshot.doctors.enumerated().map { index, entry in
+                ["**\(entry.name)**<br>\(entry.specialty)"] + plans.map { plan in
+                    doctorCell(context.findings(for: plan).doctors[index])
+                }
+            }
+        )]
+        lines.append("")
+        lines.append("### Doctor details and sources")
+        for plan in plans {
+            lines.append("")
+            lines.append("**\(plan.displayName)**")
+            for finding in context.findings(for: plan).doctors {
+                lines.append("- " + findingDetail(
+                    name: finding.doctor, notes: [finding.details.nonEmpty],
+                    sourceURL: finding.sourceURL, quote: finding.sourceQuote, validationNote: finding.validationNote,
+                    userConfirmed: finding.userConfirmed == true, userNote: finding.userNote
+                ))
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
     static func benefitsTable(_ snapshot: ReportSnapshot) -> String {
         let type = snapshot.enrollmentType
         let benefits = snapshot.plans.map(\.benefits)
@@ -102,7 +273,7 @@ enum ReportComposer {
             ["Deductible"] + benefits.map { $0.deductible(for: type) ?? "—" },
             ["Out-of-pocket max"] + benefits.map { $0.outOfPocketMaximum(for: type) ?? "—" },
             ["Rx out-of-pocket max"] + benefits.map { $0.prescriptionOutOfPocketMaximum(for: type) ?? "—" },
-            ["Health account"] + zip(snapshot.plans, benefits).map { plan, benefit in
+            ["Health account"] + snapshot.plans.map { plan in
                 guard let estimate = snapshot.estimate(for: plan), let accountType = estimate.accountType else { return "None" }
                 return "\(accountType): \(money(estimate.accountContribution))"
             },
@@ -126,6 +297,9 @@ enum ReportComposer {
             return ["\(service.displayName) (\(visits))"] + estimates.map { estimate in
                 estimate?.scenarios[.expected]?.lines.first { $0.service == service }.map { money($0.memberPays) } ?? "—"
             }
+        }
+        if !snapshot.medications.isEmpty {
+            rows.append(["Prescription drugs (estimated)"] + estimates.map { $0.map { money($0.knownDrugCost) } ?? "—" })
         }
         rows.append(["**Out-of-pocket (capped)**"] + estimates.map { estimate in
             guard let scenario = estimate?.scenarios[.expected] else { return "—" }
@@ -153,37 +327,34 @@ enum ReportComposer {
 
         - **Copays:** you pay the copay. The deductible does not apply.
         - **Coinsurance:** you pay the full visit cost until the deductible is met, then the percentage.
-        - **Out-of-pocket maximum:** caps what you pay for covered in-network care.
+        - **Drugs:** the plan's stated cost per fill when the lookup found one; otherwise the copay or coinsurance \
+        of the drug's tier. Coinsurance needs a price per fill. Drug deductibles and per-fill caps are not modeled. \
+        Drugs count the same in low and expected use.
+        - **Out-of-pocket maximum:** caps what you pay for covered in-network care. Where a plan has a separate \
+        prescription maximum, drugs are capped by that instead.
         - **Health accounts:** an HSA deposit counts as money back. An HRA can only pay medical costs, so it offsets at most what you spent.
         - **Worst case** = premium + out-of-pocket maximum (+ the separate prescription maximum, if there is one) − HSA deposit.
-        - Preventive care is free on every plan and is left out. Prescription drugs are not included yet.
+        - Preventive care is free on every plan and is left out.
         """
     }
 
-    static func medications(_ snapshot: ReportSnapshot) -> String {
-        guard !snapshot.medications.isEmpty else { return "_No medications listed._" }
-        var lines = ["Coverage for each medication (tier, prior approval, your cost) is **not checked yet**. Check each plan's drug list:", ""]
-        lines.append(table(
-            header: ["Medication", "Taken by"],
-            rows: snapshot.medications.map { [$0.name + ($0.dosage.isEmpty ? "" : " (\($0.dosage))"), people($0.takenBy)] }
-        ))
-        lines.append("")
-        lines.append(links(snapshot) { $0.formularyURL } label: { "Drug list" })
-        return lines.joined(separator: "\n")
-    }
-
-    static func doctors(_ snapshot: ReportSnapshot) -> String {
-        guard !snapshot.doctors.isEmpty else {
-            return "_No doctors listed yet. Add them in Settings → Doctors._\n\n"
-                + links(snapshot) { $0.providerDirectoryURL } label: { "Provider directory" }
+    static func lookupDetails(_ lookups: LookupRun, snapshot: ReportSnapshot) -> String {
+        var lines = [
+            "- **Model:** \(lookups.provider)",
+            "- **When:** \(lookups.startedAt.formatted(date: .abbreviated, time: .shortened))"
+                + (lookups.finishedAt == nil ? " (did not finish)" : ""),
+            "- **Tokens:** \(lookups.usage.inputTokens.formatted()) in, \(lookups.usage.outputTokens.formatted()) out",
+        ]
+        for plan in snapshot.plans {
+            guard let result = lookups.result(for: plan.key) else {
+                lines.append("- **\(plan.displayName):** not checked")
+                continue
+            }
+            var line = "- **\(plan.displayName):** \(result.turns) steps"
+            if let error = result.error { line += ". Stopped early: \(error)" }
+            lines.append(line)
         }
-        var lines = ["Network status for each doctor is **not checked yet**. Check each plan's provider directory:", ""]
-        lines.append(table(
-            header: ["Doctor", "Type", "Sees"],
-            rows: snapshot.doctors.map { [$0.name, $0.specialty, people($0.patients)] }
-        ))
-        lines.append("")
-        lines.append(links(snapshot) { $0.providerDirectoryURL } label: { "Provider directory" })
+        for problem in lookups.problems { lines.append("- Search tool problem: \(problem)") }
         return lines.joined(separator: "\n")
     }
 
@@ -199,6 +370,62 @@ enum ReportComposer {
             for note in estimate.notes { lines.append("- \(plan.displayName): \(note)") }
         }
         return lines.joined(separator: "\n")
+    }
+
+    // MARK: - Cells
+
+    static func medicationCell(_ finding: MedicationFinding) -> String {
+        var parts: [String] = []
+        switch finding.covered {
+        case .yes: parts.append("✅ Covered")
+        case .no: parts.append("❌ Not covered")
+        case .unknown: parts.append("❓ Unknown")
+        }
+        if finding.covered == .yes {
+            if let tier = finding.tier ?? finding.tierNumber.map({ "Tier \($0)" }) { parts.append(tier) }
+            if finding.priorAuthorization == .yes { parts.append("prior approval") }
+            if finding.stepTherapy == .yes { parts.append("step therapy") }
+            if finding.quantityLimit == .yes { parts.append("quantity limit") }
+        }
+        parts.append(confidenceLabel(finding.confidence, userConfirmed: finding.userConfirmed == true))
+        return parts.joined(separator: " · ")
+    }
+
+    static func doctorCell(_ finding: DoctorFinding) -> String {
+        var parts: [String] = []
+        switch finding.inNetwork {
+        case .yes: parts.append("✅ In network")
+        case .no: parts.append("❌ Out of network")
+        case .unknown: parts.append("❓ Unknown")
+        }
+        parts.append(confidenceLabel(finding.confidence, userConfirmed: finding.userConfirmed == true))
+        var cell = parts.joined(separator: " · ")
+        if finding.userConfirmed != true, finding.inNetwork != .yes, let url = finding.checkURL?.webURL {
+            cell += "<br>[Check directory](\(url.absoluteString))"
+        }
+        return cell
+    }
+
+    static func confidenceLabel(_ confidence: Confidence, userConfirmed: Bool) -> String {
+        userConfirmed ? "**you confirmed**" : "_\(confidence.rawValue)_"
+    }
+
+    static func findingDetail(
+        name: String, notes: [String?], sourceURL: String?, quote: String?,
+        validationNote: String?, userConfirmed: Bool, userNote: String?
+    ) -> String {
+        var text = "**\(name)**"
+        let details = notes.compactMap(\.self).filter { !$0.isEmpty }
+        if !details.isEmpty { text += ": " + details.joined(separator: " ") }
+        if let quote {
+            text += " Quote: “\(String(quote.prefix(220)))”"
+        }
+        if let url = sourceURL?.webURL {
+            text += " [Source](\(url.absoluteString))"
+        }
+        if let validationNote { text += " _(\(validationNote))_" }
+        if userConfirmed { text += " **You confirmed this**" + (userNote.map { ": \($0)" } ?? ".") }
+        return text
     }
 
     // MARK: - Helpers

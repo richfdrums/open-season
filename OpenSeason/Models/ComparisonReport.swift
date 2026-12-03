@@ -12,6 +12,8 @@ final class ComparisonReport {
     var planKeys: [String]
     var markdown: String
     @Attribute(.externalStorage) var snapshotData: Data
+    /// JSON-encoded `LookupRun`; nil until AI lookups run.
+    @Attribute(.externalStorage) var lookupData: Data?
 
     init(snapshot: ReportSnapshot, markdown: String) throws {
         self.title = snapshot.title
@@ -25,5 +27,10 @@ final class ComparisonReport {
 
     var snapshot: ReportSnapshot? {
         try? JSONDecoder().decode(ReportSnapshot.self, from: snapshotData)
+    }
+
+    var lookupRun: LookupRun? {
+        get { lookupData.flatMap { try? JSONDecoder().decode(LookupRun.self, from: $0) } }
+        set { lookupData = newValue.flatMap { try? JSONEncoder().encode($0) } }
     }
 }

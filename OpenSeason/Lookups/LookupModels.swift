@@ -55,6 +55,9 @@ struct MedicationFinding: Codable, Sendable, Hashable {
     var notes: String
     /// Set when the app changed the finding (e.g. downgraded an unsupported "verified").
     var validationNote: String?
+    /// True when the family set this answer themselves (see `FindingOverride`).
+    var userConfirmed: Bool?
+    var userNote: String?
 
     static func notFound(_ medication: String, note: String) -> MedicationFinding {
         MedicationFinding(medication: medication, covered: .unknown, tier: nil, tierNumber: nil,
@@ -74,6 +77,8 @@ struct DoctorFinding: Codable, Sendable, Hashable {
     var checkURL: String?
     var confidence: Confidence
     var validationNote: String?
+    var userConfirmed: Bool?
+    var userNote: String?
 
     static func notFound(_ doctor: String, note: String, checkURL: String?) -> DoctorFinding {
         DoctorFinding(doctor: doctor, inNetwork: .unknown, details: note, sourceURL: nil, sourceQuote: nil,

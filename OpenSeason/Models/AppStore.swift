@@ -12,6 +12,7 @@ enum AppStore {
             ComparisonReport.self,
             AIProviderProfile.self,
             MCPServer.self,
+            FindingOverride.self,
         ])
     }
 

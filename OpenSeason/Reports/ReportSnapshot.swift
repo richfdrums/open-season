@@ -22,6 +22,9 @@ struct ReportSnapshot: Codable, Sendable {
         let dosage: String
         let notes: String
         let takenBy: [String]
+        /// Optional so reports saved before these fields existed still load.
+        var fillsPerYear: Int? = nil
+        var pricePerFill: Decimal? = nil
     }
 
     var formatVersion = 1
@@ -39,7 +42,7 @@ struct ReportSnapshot: Codable, Sendable {
     /// The baseline (current plan) comes first.
     let plans: [CatalogPlan]
     let baselinePlanKey: String
-    let estimates: [PlanCostEstimate]
+    var estimates: [PlanCostEstimate]
     let dataCitation: String
 
     func estimate(for plan: CatalogPlan) -> PlanCostEstimate? {
@@ -89,7 +92,9 @@ extension ReportSnapshot {
                             location: $0.location, patients: names($0.patients))
             },
             medications: medications.sorted { $0.name < $1.name }.map {
-                MedicationEntry(name: $0.name, dosage: $0.dosage, notes: $0.notes, takenBy: names($0.patients))
+                MedicationEntry(name: $0.name, dosage: $0.dosage, notes: $0.notes, takenBy: names($0.patients),
+                                fillsPerYear: $0.fillsPerYear,
+                                pricePerFill: $0.pricePerFill > 0 ? Decimal($0.pricePerFill) : nil)
             },
             usage: usage,
             plans: plans,

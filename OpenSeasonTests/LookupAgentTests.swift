@@ -104,15 +104,33 @@ struct DocumentToolTests {
         #expect(await store.wasFetched("https://\(host)/rx#top") != nil)
     }
 
+    @Test func ranksAndFiltersLinks() {
+        let links = (0..<100).map { FetchedDocument.Link(text: "Menu item \($0)", url: "https://plan.test/menu/\($0)") }
+            + [FetchedDocument.Link(text: "FEP Blue Basic drug list", url: "https://cvs.test/Traditional_FEP_Blue_Basic_FEHB_OE.pdf")]
+        let document = FetchedDocument(url: URL(string: "https://plan.test/pharmacy")!, title: "Pharmacy", text: "Pharmacy page",
+                                       links: links, isPDF: false, rendered: false)
+        let page = FetchURLTool.render(document, start: 0, chunkSize: 1000, maxLinks: 60)
+        let firstLink = page.components(separatedBy: "\n").first { $0.hasPrefix("- ") }
+        #expect(firstLink == "- FEP Blue Basic drug list: https://cvs.test/Traditional_FEP_Blue_Basic_FEHB_OE.pdf")
+        #expect(page.contains("41 more links not shown"))
+
+        let filtered = FetchURLTool.render(document, start: 0, chunkSize: 1000, maxLinks: 60, linkFilter: "PDF")
+        #expect(filtered.contains("Links containing “PDF” (1 of 101)"))
+        #expect(!filtered.contains("Menu item"))
+    }
+
     @Test func searchFindsPhrasesWithPages() {
         let text = "[Page 1]\nIntro text.\n\n[Page 7]\nSKYRIZI 150 MG/ML Tier 4 PA\n\n[Page 9]\nrisankizumab note"
         let snippets = SearchDocumentTool.search(text, query: "skyrizi", maxSnippets: 5, context: 20)
         #expect(snippets.count == 1)
         #expect(snippets.first?.page == 7)
         #expect(snippets.first?.text.contains("SKYRIZI 150 MG/ML") == true)
-        // Falls back to the longest word when the phrase isn't found.
+        // Falls back to the first meaningful word that appears when the phrase isn't found.
         let fallback = SearchDocumentTool.search(text, query: "the risankizumab injection", maxSnippets: 5, context: 10)
         #expect(fallback.first?.page == 9)
+        #expect(SearchDocumentTool.effectiveTerm(text, query: "Skyrizi \"Basic Option\" 2027 drug list") == "Skyrizi")
+        #expect(SearchDocumentTool.effectiveTerm(text, query: "skyrizi") == "skyrizi")
+        #expect(SearchDocumentTool.effectiveTerm(text, query: "2027 drug list") == "2027 drug list")
         #expect(SearchDocumentTool.search(text, query: "Wegovy", maxSnippets: 5, context: 10).isEmpty)
     }
 
@@ -233,7 +251,10 @@ struct LookupAgentTests {
         ])
         let result = await LookupAgent(client: client, store: DocumentStore(session: MockURLProtocol.session()), maxTurns: 2)
             .run(lookupJob())
-        guard case .toolResults(let first) = client.requests[1].messages.last else {
+        let toolMessages = client.requests[1].messages.compactMap { message -> [LLMToolResult]? in
+            if case .toolResults(let results) = message { return results } else { return nil }
+        }
+        guard let first = toolMessages.last else {
             Issue.record("expected tool results")
             return
         }
@@ -250,6 +271,19 @@ struct LookupAgentTests {
         #expect(result.error != nil)
         #expect(result.medications.first?.confidence == .likely)
         #expect(result.doctors.first?.details.hasPrefix("Lookup stopped early") == true)
+    }
+
+    @Test func asksToWrapUpNearTheLimit() async throws {
+        let search: (String, JSONValue) = ("search_document", ["url": "https://nowhere.test/x", "query": "Skyrizi"])
+        let client = ScriptedClient([.tools([search]), .tools([search]), .tools([search]), .tools([search])])
+        _ = await LookupAgent(client: client, store: DocumentStore(session: MockURLProtocol.session()), maxTurns: 4)
+            .run(lookupJob())
+        let wrapUps = client.requests.last?.messages.compactMap { message -> String? in
+            if case .user(let text) = message, text.contains("step") { return text } else { return nil }
+        } ?? []
+        #expect(wrapUps.count == 2)
+        #expect(wrapUps.first?.hasPrefix("You have 3 steps left") == true)
+        #expect(wrapUps.last?.hasPrefix("You have 1 step left") == true)
     }
 
     @Test func trimsOldToolOutput() {
