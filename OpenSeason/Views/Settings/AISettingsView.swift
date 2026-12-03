@@ -32,6 +32,8 @@ struct AISettingsView: View {
                 ProviderRow(profile: profile)
             } editor: { profile in
                 ProviderEditor(profile: profile)
+            } onDelete: { profile in
+                Keychain.delete(account: profile.keychainAccount)
             }
         }
     }
@@ -107,11 +109,12 @@ private struct ProviderEditor: View {
     @State private var checks: [ConnectionCheck] = []
     @State private var testing = false
     @State private var testTask: Task<Void, Never>?
+    @State private var showModelPicker = false
     @State private var saveError: String?
 
     init(profile: AIProviderProfile?) {
         self.profile = profile
-        let preset = ProviderPreset.openCodeZen
+        let preset = ProviderPreset.openRouter
         _presetID = State(initialValue: profile == nil ? preset.id : "")
         _name = State(initialValue: profile?.name ?? preset.name)
         _kind = State(initialValue: profile?.kind ?? preset.kind)
@@ -153,20 +156,22 @@ private struct ProviderEditor: View {
                     TextField("Base URL", text: $baseURL)
                     HStack {
                         TextField("Model", text: $model)
-                        Menu {
-                            if models.isEmpty {
-                                Text(modelError ?? "Click “Load Models” first")
+                        Button(loadingModels ? "Loading…" : "Choose…") {
+                            Task {
+                                if models.isEmpty { await loadModels() }
+                                showModelPicker = !models.isEmpty
                             }
-                            ForEach(models) { info in
-                                Button(modelLabel(info)) { model = info.id }
-                            }
-                        } label: {
-                            Image(systemName: "list.bullet")
                         }
-                        .menuStyle(.borderlessButton)
-                        .fixedSize()
-                        Button(loadingModels ? "Loading…" : "Load Models") { Task { await loadModels() } }
-                            .disabled(loadingModels)
+                        .disabled(loadingModels)
+                        .popover(isPresented: $showModelPicker, arrowEdge: .trailing) {
+                            ModelPicker(models: models, selection: $model) { showModelPicker = false }
+                        }
+                    }
+                    if let selected = models.first(where: { $0.id == model }) {
+                        Text([selected.priceLabel, selected.supportsTools == false ? "can't call tools, so it can't do lookups" : nil]
+                            .compactMap(\.self).joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(selected.supportsTools == false ? .orange : .secondary)
                     }
                     if let modelError {
                         Text(modelError).font(.caption).foregroundStyle(.red)
@@ -234,13 +239,6 @@ private struct ProviderEditor: View {
         .frame(width: 560, height: 680)
     }
 
-    private func modelLabel(_ info: LLMModelInfo) -> String {
-        var tags: [String] = []
-        if info.isFree == true { tags.append("free") }
-        if info.supportsTools == false { tags.append("no tools") }
-        return tags.isEmpty ? info.id : "\(info.id)  (\(tags.joined(separator: ", ")))"
-    }
-
     private func apply(_ preset: ProviderPreset) {
         name = preset.name
         kind = preset.kind
@@ -262,7 +260,7 @@ private struct ProviderEditor: View {
             var config = draftConfig
             config.requiresAPIKey = false // many providers list models without a key
             models = try await LLMClientFactory.make(config).listModels()
-                .sorted { ($0.isFree == true ? 0 : 1, $0.id) < ($1.isFree == true ? 0 : 1, $1.id) }
+                .sorted { $0.id < $1.id }
             if models.isEmpty { modelError = "The provider listed no models." }
         } catch {
             modelError = error.localizedDescription
@@ -328,5 +326,62 @@ private struct ProviderEditor: View {
         } catch {
             saveError = error.localizedDescription
         }
+    }
+}
+
+/// Searchable list of a provider's models, with prices and tool support.
+private struct ModelPicker: View {
+    let models: [LLMModelInfo]
+    @Binding var selection: String
+    let onDone: () -> Void
+
+    @State private var search = ""
+    @State private var toolsOnly = true
+
+    private var filtered: [LLMModelInfo] {
+        let query = search.trimmingCharacters(in: .whitespaces).lowercased()
+        return models
+            .filter { !toolsOnly || $0.supportsTools != false }
+            .filter { query.isEmpty || "\($0.id) \($0.name ?? "")".lowercased().contains(query) }
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack {
+                TextField("Search models", text: $search)
+                    .textFieldStyle(.roundedBorder)
+                Toggle("Tool calling only", isOn: $toolsOnly)
+                    .toggleStyle(.checkbox)
+                    .help("Lookups need a model that can call tools")
+            }
+            List(filtered) { info in
+                Button {
+                    selection = info.id
+                    onDone()
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(info.id).font(.body.monospaced())
+                            if let name = info.name, name != info.id {
+                                Text(name).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 1) {
+                            if let price = info.priceLabel { Text(price).font(.caption).monospacedDigit() }
+                            if let context = info.contextLength {
+                                Text("\((context / 1000).formatted())K context").font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                        if info.id == selection { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Text("\(filtered.count) of \(models.count) models").font(.caption).foregroundStyle(.secondary)
+        }
+        .padding()
+        .frame(width: 520, height: 460)
     }
 }

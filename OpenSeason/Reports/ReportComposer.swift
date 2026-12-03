@@ -343,8 +343,13 @@ enum ReportComposer {
             "- **Model:** \(lookups.provider)",
             "- **When:** \(lookups.startedAt.formatted(date: .abbreviated, time: .shortened))"
                 + (lookups.finishedAt == nil ? " (did not finish)" : ""),
-            "- **Tokens:** \(lookups.usage.inputTokens.formatted()) in, \(lookups.usage.outputTokens.formatted()) out",
+            "- **Tokens:** \(lookups.usage.inputTokens.formatted()) in"
+                + (lookups.usage.cachedInputTokens.map { " (\($0.formatted()) from cache)" } ?? "")
+                + ", \(lookups.usage.outputTokens.formatted()) out",
         ]
+        if let cost = lookups.usage.cost {
+            lines.append("- **Cost:** \(cost.formatted(.currency(code: "USD").precision(.fractionLength(2...4)))) (as charged by the provider)")
+        }
         for plan in snapshot.plans {
             guard let result = lookups.result(for: plan.key) else {
                 lines.append("- **\(plan.displayName):** not checked")

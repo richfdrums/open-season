@@ -82,13 +82,19 @@ actor FindingsCollector {
         guard let document = await store.wasFetched(url) else {
             return SourceCheck(confidence: .likely, note: "The source wasn't read during the lookup; downgraded to likely.")
         }
-        guard let quote, Self.squash(document.text).contains(Self.squash(quote)), Self.squash(quote).count >= 8 else {
+        let cleanQuote = quote.map(Self.stripSearchMarkers)
+        guard let cleanQuote, Self.squash(document.text).contains(Self.squash(cleanQuote)), Self.squash(cleanQuote).count >= 8 else {
             return SourceCheck(confidence: .likely, note: "The quote wasn't found in the source; downgraded to likely.")
         }
         return SourceCheck(confidence: .verified, note: nil)
     }
 
-    /// Lowercase, letters and digits only, so line breaks and spacing differences in PDFs don't matter.
+    /// Removes "[Page N]" markers that search_document adds (they aren't in the document text next to the quote).
+    static func stripSearchMarkers(_ quote: String) -> String {
+        quote.replacingOccurrences(of: #"\[Page \d+\]"#, with: " ", options: .regularExpression)
+    }
+
+    /// Lowercase, letters and digits only, so line breaks, spacing and ellipses don't matter.
     static func squash(_ text: String) -> String {
         String(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
     }
@@ -189,6 +195,7 @@ struct LookupAgent: Sendable {
         ] + extraTools)
 
         var messages: [LLMMessage] = [.user(LookupPrompts.task(job))]
+        let sessionID = "openseason-\(UUID().uuidString)"
         var usage = LLMUsage()
         var model = ""
         var turns = 0
@@ -212,7 +219,8 @@ struct LookupAgent: Sendable {
                 messages: trimHistory ? Self.trimmed(messages, keep: keepRecentToolResults) : messages,
                 tools: toolBox.definitions,
                 maxTokens: 16_000,
-                effort: effort
+                effort: effort,
+                sessionID: sessionID
             )
             let response: LLMResponse
             do {

@@ -52,6 +52,8 @@ struct LLMRequest: Sendable {
     var maxTokens: Int = 16_000
     /// Reasoning effort, where the provider supports it ("low" … "max").
     var effort: String?
+    /// Identifies one conversation (OpenRouter uses it to keep a cache warm on one provider).
+    var sessionID: String?
 }
 
 enum LLMStopReason: Sendable, Hashable {
@@ -65,9 +67,21 @@ enum LLMStopReason: Sendable, Hashable {
 struct LLMUsage: Sendable, Hashable, Codable {
     var inputTokens: Int = 0
     var outputTokens: Int = 0
+    /// Input tokens read from the provider's prompt cache, when reported.
+    var cachedInputTokens: Int? = nil
+    /// What the provider charged, when it says (OpenRouter: credits, which are dollars).
+    var cost: Double? = nil
 
     static func + (lhs: LLMUsage, rhs: LLMUsage) -> LLMUsage {
-        LLMUsage(inputTokens: lhs.inputTokens + rhs.inputTokens, outputTokens: lhs.outputTokens + rhs.outputTokens)
+        func add<T: AdditiveArithmetic>(_ a: T?, _ b: T?) -> T? {
+            a == nil && b == nil ? nil : (a ?? .zero) + (b ?? .zero)
+        }
+        return LLMUsage(
+            inputTokens: lhs.inputTokens + rhs.inputTokens,
+            outputTokens: lhs.outputTokens + rhs.outputTokens,
+            cachedInputTokens: add(lhs.cachedInputTokens, rhs.cachedInputTokens),
+            cost: add(lhs.cost, rhs.cost)
+        )
     }
 }
 
@@ -84,6 +98,17 @@ struct LLMModelInfo: Sendable, Hashable, Identifiable {
     /// Nil when the provider doesn't say.
     var isFree: Bool?
     var supportsTools: Bool?
+    var inputPricePerMillion: Double? = nil
+    var outputPricePerMillion: Double? = nil
+    var contextLength: Int? = nil
+
+    /// "$0.05 / $0.48 per M", or nil if the provider doesn't publish prices.
+    var priceLabel: String? {
+        guard let input = inputPricePerMillion, let output = outputPricePerMillion else { return nil }
+        if input == 0 && output == 0 { return "free" }
+        let money = { (value: Double) in value.formatted(.currency(code: "USD").precision(.fractionLength(2...3))) }
+        return "\(money(input)) / \(money(output)) per M"
+    }
 }
 
 protocol LLMClient: Sendable {

@@ -129,7 +129,7 @@ struct OpenAICompatibleTests {
         #expect(body["max_completion_tokens"] == 500)
         #expect(body["max_tokens"] == nil)
         #expect(body["messages"]?[0]?["role"] == "system")
-        #expect(body["messages"]?[2]?["content"] == "", "empty string, not null (Ollama rejects null)")
+        #expect(body["messages"]?[2]?["content"] == "", "empty string, not null (some servers reject null)")
         #expect(body["messages"]?[2]?["tool_calls"]?[0]?["function"]?["arguments"] == "{\"city\":\"Paris\"}")
         #expect(body["messages"]?[3]?["role"] == "tool")
         #expect(body["messages"]?[3]?["tool_call_id"] == "call_1")
@@ -156,19 +156,56 @@ struct OpenAICompatibleTests {
         #expect(response.usage == LLMUsage(inputTokens: 12, outputTokens: 7))
     }
 
-    @Test func parsesZenModelMetadata() throws {
+    @Test func parsesOpenRouterModelMetadata() throws {
         let json = """
-        {"object":"list","data":[
-          {"id":"paid-model","cost":{"text":{"input":{"price":1},"output":{"price":2}}},"capabilities":{"tools":{"supported":true}}},
-          {"id":"deepseek-v4.1-flash-free","name":"DeepSeek Free","cost":{"text":{"input":{"price":0},"output":{"price":0}}},"capabilities":{"tools":{"supported":true}}},
+        {"data":[
+          {"id":"deepseek/deepseek-v4.1-flash","name":"DeepSeek: V4.1 Flash","context_length":1048576,
+           "pricing":{"prompt":"0.00000005","completion":"0.00000048"},"supported_parameters":["tools","tool_choice"]},
+          {"id":"some/model:free","pricing":{"prompt":"0","completion":"0"},"supported_parameters":["temperature"]},
           {"id":"plain"}]}
         """
         let models = try OpenAICompatibleClient.parseModels(Data(json.utf8))
-        #expect(models.map(\.id) == ["deepseek-v4.1-flash-free", "paid-model", "plain"])
-        #expect(models[0].isFree == true)
-        #expect(models[1].isFree == false)
-        #expect(models[2].isFree == nil)
-        #expect(models[0].supportsTools == true)
+        #expect(models.map(\.id) == ["deepseek/deepseek-v4.1-flash", "plain", "some/model:free"])
+        let deepseek = models[0]
+        #expect(deepseek.supportsTools == true)
+        #expect(deepseek.isFree == false)
+        #expect(deepseek.contextLength == 1_048_576)
+        #expect(abs((deepseek.inputPricePerMillion ?? 0) - 0.05) < 1e-9)
+        #expect(deepseek.priceLabel == "$0.05 / $0.48 per M")
+        #expect(models[2].isFree == true)
+        #expect(models[2].supportsTools == false)
+        #expect(models[2].priceLabel == "free")
+        #expect(models[1].supportsTools == nil && models[1].priceLabel == nil)
+    }
+
+    @Test func openRouterCachingAndSessions() {
+        let request = LLMRequest(system: "s", messages: [.user("hi")], sessionID: "abc")
+        let claude = OpenAICompatibleClient(baseURL: URL(string: "https://openrouter.ai/api/v1")!, modelsURL: nil,
+                                            model: "anthropic/claude-sonnet-5.5", apiKey: "k")
+        #expect(claude.body(for: request)["cache_control"] == ["type": "ephemeral"])
+        #expect(claude.body(for: request)["session_id"] == "abc")
+
+        let deepseek = OpenAICompatibleClient(baseURL: URL(string: "https://openrouter.ai/api/v1")!, modelsURL: nil,
+                                              model: "deepseek/deepseek-v4.1-flash", apiKey: "k")
+        #expect(deepseek.body(for: request)["cache_control"] == nil, "DeepSeek caches automatically")
+        #expect(deepseek.body(for: request)["session_id"] == "abc")
+
+        let other = OpenAICompatibleClient(baseURL: URL(string: "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1")!,
+                                           modelsURL: nil, model: "anthropic/x", apiKey: "k")
+        #expect(other.body(for: request)["cache_control"] == nil)
+        #expect(other.body(for: request)["session_id"] == nil)
+    }
+
+    @Test func parsesCostAndCachedTokens() throws {
+        let json = #"{"choices":[{"finish_reason":"stop","message":{"content":"OK"}}],"usage":{"prompt_tokens":1000,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":800},"cost":0.00123}}"#
+        let response = try OpenAICompatibleClient.parseResponse(Data(json.utf8), model: "m")
+        #expect(response.usage.cachedInputTokens == 800)
+        #expect(response.usage.cost == 0.00123)
+        let total = response.usage + LLMUsage(inputTokens: 10, outputTokens: 1)
+        #expect(total.inputTokens == 1010)
+        #expect(total.cachedInputTokens == 800)
+        #expect(total.cost == 0.00123)
+        #expect((LLMUsage() + LLMUsage()).cost == nil, "no cost reported stays unknown, not $0")
     }
 
     @Test func sendsWithBearerAndRetriesRateLimits() async throws {
@@ -195,7 +232,7 @@ struct OpenAICompatibleTests {
     }
 
     @Test func failsFastOnLongRetryAfter() async throws {
-        // OpenCode's free tier: 429 with retry-after of over two hours. Must not look hung.
+        // A used-up quota: 429 with a retry-after of over two hours. Must not look hung.
         let host = uniqueHost()
         MockURLProtocol.enqueue(host: host, [.init(
             status: 429,
@@ -286,9 +323,9 @@ struct AnthropicClientTests {
 
 struct ProviderSetupTests {
     @Test func factoryValidates() {
-        let base = ProviderConfig(name: "Zen", kind: .openAICompatible, baseURL: "https://opencode.ai/inference/openai/v1",
+        let base = ProviderConfig(name: "OpenRouter", kind: .openAICompatible, baseURL: "https://openrouter.ai/api/v1",
                                   modelsURL: "", model: "m", maxTokensField: "", requiresAPIKey: true, apiKey: nil)
-        #expect(throws: LLMError.missingAPIKey("Zen")) { try LLMClientFactory.make(base) }
+        #expect(throws: LLMError.missingAPIKey("OpenRouter")) { try LLMClientFactory.make(base) }
 
         var bad = base
         bad.baseURL = "not a url"
@@ -309,7 +346,9 @@ struct ProviderSetupTests {
         for preset in ProviderPreset.all where preset.id != "custom" {
             #expect(URL(string: preset.baseURL)?.host() != nil, "\(preset.name)")
         }
-        #expect(ProviderPreset.openCodeZen.model == "deepseek-v4.1-flash-free")
+        #expect(ProviderPreset.all.first == .openRouter, "OpenRouter is the default")
+        #expect(ProviderPreset.openRouter.model == "deepseek/deepseek-v4.1-flash")
+        #expect(!ProviderPreset.all.contains { $0.baseURL.contains("opencode.ai") || $0.baseURL.contains("localhost") })
         #expect(ProviderPreset.bedrockErgo.maxTokensField == "max_completion_tokens")
     }
 
@@ -362,19 +401,48 @@ struct ProviderSetupTests {
 
 @MainActor
 struct ProviderProfileStoreTests {
-    @Test func seedsDefaultProvidersOnce() throws {
+    @Test func seedsOpenRouterOnce() throws {
         let container = try AppStore.makeContainer(inMemory: true)
         let context = container.mainContext
         try DefaultDataSeeder.seedIfNeeded(in: context)
         try DefaultDataSeeder.seedIfNeeded(in: context)
-        let profiles = try context.fetch(FetchDescriptor<AIProviderProfile>(sortBy: [SortDescriptor(\.createdAt)]))
-        #expect(profiles.map(\.name) == ["OpenCode Zen", "Ollama (this Mac)"])
+        let profiles = try context.fetch(FetchDescriptor<AIProviderProfile>())
+        #expect(profiles.map(\.name) == ["OpenRouter"])
+        #expect(profiles.first?.model == "deepseek/deepseek-v4.1-flash")
+    }
 
+    @Test func removesLegacyProvidersFromOlderStores() throws {
+        let container = try AppStore.makeContainer(inMemory: true)
+        let context = container.mainContext
+        // A version-4 store: household plus the old OpenCode Zen and Ollama profiles.
+        let household = Household(zipCode: "22102", enrollmentType: .selfAndFamily, currentPlanName: "BCBS FEP Blue Basic")
+        household.seedVersion = 4
+        context.insert(household)
+        let zen = AIProviderProfile(preset: .custom)
+        zen.name = "OpenCode Zen"
+        zen.baseURL = "https://opencode.ai/inference/openai/v1"
+        let ollama = AIProviderProfile(preset: .custom)
+        ollama.name = "Ollama (this Mac)"
+        ollama.baseURL = "http://localhost:11434/v1"
+        let mine = AIProviderProfile(preset: .anthropic)
+        [zen, ollama, mine].forEach(context.insert)
+        try context.save()
+
+        try DefaultDataSeeder.seedIfNeeded(in: context)
+        let names = Set(try context.fetch(FetchDescriptor<AIProviderProfile>()).map(\.name))
+        #expect(names == ["Anthropic", "OpenRouter"])
+        #expect(household.seedVersion == DefaultDataSeeder.currentVersion)
+    }
+
+    @Test func taskAssignmentFallsBack() throws {
+        let older = AIProviderProfile(preset: .openRouter, createdAt: .distantPast)
+        let newer = AIProviderProfile(preset: .anthropic, createdAt: .now)
+        let profiles = [newer, older]
         let defaults = try #require(UserDefaults(suiteName: "openseason-tests-\(UUID().uuidString)"))
-        #expect(AITask.lookups.profile(from: profiles, defaults: defaults)?.name == "OpenCode Zen")
-        defaults.set(profiles[1].profileID.uuidString, forKey: AITask.lookups.defaultsKey)
-        #expect(AITask.lookups.profile(from: profiles, defaults: defaults)?.name == "Ollama (this Mac)")
+        #expect(AITask.lookups.profile(from: profiles, defaults: defaults)?.name == "OpenRouter")
+        defaults.set(newer.profileID.uuidString, forKey: AITask.lookups.defaultsKey)
+        #expect(AITask.lookups.profile(from: profiles, defaults: defaults)?.name == "Anthropic")
         defaults.set(UUID().uuidString, forKey: AITask.lookups.defaultsKey)
-        #expect(AITask.lookups.profile(from: profiles, defaults: defaults)?.name == "OpenCode Zen", "deleted profile falls back")
+        #expect(AITask.lookups.profile(from: profiles, defaults: defaults)?.name == "OpenRouter", "deleted profile falls back")
     }
 }

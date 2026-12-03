@@ -43,7 +43,7 @@ enum DefaultHousehold {
 /// existing stores get new defaults, and user edits and deletions stay as they are.
 @MainActor
 enum DefaultDataSeeder {
-    static let currentVersion = 4
+    static let currentVersion = 5
 
     /// Plan name written by seed version 1, before the plan option was known.
     static let versionOneCurrentPlanName = "BCBS FEP Blue"
@@ -89,13 +89,8 @@ enum DefaultDataSeeder {
             changed = true
         }
 
-        if household.seedVersion < 4 {
-            // Default AI providers: OpenCode Zen (free DeepSeek) first, so it is the default; Ollama second.
-            if try context.fetchCount(FetchDescriptor<AIProviderProfile>()) == 0 {
-                let now = Date.now
-                context.insert(AIProviderProfile(preset: .openCodeZen, createdAt: now))
-                context.insert(AIProviderProfile(preset: .ollama, createdAt: now.addingTimeInterval(1)))
-            }
+        if household.seedVersion < 5 {
+            try replaceLegacyProviders(in: context)
             changed = true
         }
 
@@ -106,6 +101,22 @@ enum DefaultDataSeeder {
 
         if changed { try context.save() }
         return changed
+    }
+
+    /// Base URLs of providers no longer used (OpenCode Zen, local Ollama).
+    static let legacyProviderHosts = ["opencode.ai", "localhost:11434"]
+
+    /// Removes legacy provider profiles (and their Keychain keys), and adds OpenRouter if missing.
+    private static func replaceLegacyProviders(in context: ModelContext) throws {
+        let profiles = try context.fetch(FetchDescriptor<AIProviderProfile>())
+        for profile in profiles where legacyProviderHosts.contains(where: { profile.baseURL.contains($0) }) {
+            Keychain.delete(account: profile.keychainAccount)
+            context.delete(profile)
+        }
+        let hasOpenRouter = profiles.contains { $0.baseURL.contains("openrouter.ai") && !$0.isDeleted }
+        if !hasOpenRouter {
+            context.insert(AIProviderProfile(preset: .openRouter))
+        }
     }
 
     private static func insertFamily(in context: ModelContext) {

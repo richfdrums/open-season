@@ -22,6 +22,8 @@ struct ManagedList<Model: PersistentModel, Row: View, Editor: View>: View {
     let itemName: (Model) -> String
     @ViewBuilder let row: (Model) -> Row
     @ViewBuilder let editor: (Model?) -> Editor
+    /// Called just before an item is deleted (e.g. to remove related secrets).
+    var onDelete: (Model) -> Void = { _ in }
 
     @Environment(\.modelContext) private var context
     @State private var selection: PersistentIdentifier?
@@ -83,6 +85,7 @@ struct ManagedList<Model: PersistentModel, Row: View, Editor: View>: View {
         ) { item in
             Button("Remove", role: .destructive) {
                 if selection == item.persistentModelID { selection = nil }
+                onDelete(item)
                 context.delete(item)
                 try? context.save()
             }

@@ -1,7 +1,7 @@
 import Foundation
 
-/// OpenAI-style Chat Completions: OpenCode Zen, Ollama, OpenRouter, DeepSeek,
-/// LM Studio, and Amazon Bedrock's OpenAI-compatible endpoint.
+/// OpenAI-style Chat Completions: OpenRouter, Amazon Bedrock's OpenAI-compatible endpoint,
+/// and any other provider that speaks the same API.
 struct OpenAICompatibleClient: LLMClient {
     let baseURL: URL
     /// Where to list models, if different from `baseURL/models`.
@@ -45,7 +45,7 @@ struct OpenAICompatibleClient: LLMClient {
             case .user(let text):
                 messages.append(["role": "user", "content": .string(text)])
             case .assistant(let turn):
-                // Empty string, not null: some servers (e.g. Ollama) reject null content.
+                // Empty string, not null: some servers reject null content.
                 var object: [String: JSONValue] = [
                     "role": "assistant",
                     "content": .string(turn.text),
@@ -89,8 +89,17 @@ struct OpenAICompatibleClient: LLMClient {
             })
             body["tool_choice"] = "auto"
         }
+        if isOpenRouter {
+            // Claude models cache only when asked; OpenRouter places and advances the breakpoint itself.
+            // DeepSeek and most others cache automatically.
+            if model.hasPrefix("anthropic/") { body["cache_control"] = ["type": "ephemeral"] }
+            // Keeps one conversation on the same upstream provider, so its cache is reused.
+            if let sessionID = request.sessionID { body["session_id"] = .string(sessionID) }
+        }
         return .object(body)
     }
+
+    var isOpenRouter: Bool { baseURL.host()?.lowercased().hasSuffix("openrouter.ai") ?? false }
 
     static func parseResponse(_ data: Data, model: String) throws -> LLMResponse {
         let json = try JSONValue.parse(data)
@@ -129,9 +138,12 @@ struct OpenAICompatibleClient: LLMClient {
         case .none: calls.isEmpty ? .endTurn : .toolUse
         }
 
+        let usageJSON = json["usage"]
         let usage = LLMUsage(
-            inputTokens: Int(json["usage"]?["prompt_tokens"]?.numberValue ?? 0),
-            outputTokens: Int(json["usage"]?["completion_tokens"]?.numberValue ?? 0)
+            inputTokens: Int(usageJSON?["prompt_tokens"]?.numberValue ?? 0),
+            outputTokens: Int(usageJSON?["completion_tokens"]?.numberValue ?? 0),
+            cachedInputTokens: usageJSON?["prompt_tokens_details"]?["cached_tokens"]?.numberValue.map { Int($0) },
+            cost: usageJSON?["cost"]?.numberValue // OpenRouter: credits charged for this request
         )
         return LLMResponse(
             turn: LLMAssistantTurn(text: text, toolCalls: calls, providerContent: nil),
@@ -141,7 +153,9 @@ struct OpenAICompatibleClient: LLMClient {
         )
     }
 
-    /// Reads `{"data": [{"id": ...}]}`, plus OpenCode Zen's extra metadata (price, tool support) when present.
+    /// Reads `{"data": [{"id": ...}]}`, plus OpenRouter's metadata when present:
+    /// `pricing.prompt` / `pricing.completion` (dollars per token, as strings),
+    /// `supported_parameters` (contains "tools"), and `context_length`.
     static func parseModels(_ data: Data) throws -> [LLMModelInfo] {
         let json = try JSONValue.parse(data)
         guard let list = json["data"]?.arrayValue ?? json["models"]?.arrayValue else {
@@ -149,14 +163,18 @@ struct OpenAICompatibleClient: LLMClient {
         }
         return list.compactMap { entry in
             guard let id = entry["id"]?.stringValue ?? entry["name"]?.stringValue else { return nil }
-            let input = entry["cost"]?["text"]?["input"]?["price"]?.numberValue
-            let output = entry["cost"]?["text"]?["output"]?["price"]?.numberValue
+            let input = entry["pricing"]?["prompt"]?.numberValue.map { $0 * 1_000_000 }
+            let output = entry["pricing"]?["completion"]?.numberValue.map { $0 * 1_000_000 }
             let isFree: Bool? = (input != nil && output != nil) ? (input == 0 && output == 0) : nil
+            let parameters = entry["supported_parameters"]?.arrayValue?.compactMap(\.stringValue)
             return LLMModelInfo(
                 id: id,
                 name: entry["name"]?.stringValue,
                 isFree: isFree,
-                supportsTools: entry["capabilities"]?["tools"]?["supported"]?.boolValue
+                supportsTools: parameters.map { $0.contains("tools") },
+                inputPricePerMillion: input,
+                outputPricePerMillion: output,
+                contextLength: entry["context_length"]?.numberValue.map { Int($0) }
             )
         }
         .sorted { $0.id < $1.id }

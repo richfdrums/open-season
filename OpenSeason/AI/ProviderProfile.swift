@@ -22,7 +22,7 @@ final class AIProviderProfile {
     var name: String
     var kindRaw: String
     var baseURL: String
-    /// Optional separate URL for listing models (OpenCode Zen publishes rich metadata there).
+    /// Optional separate URL for listing models, if not `baseURL/models`.
     var modelsURL: String
     var model: String
     /// "max_tokens" or "max_completion_tokens" (OpenAI-compatible only).
@@ -128,17 +128,10 @@ struct ProviderPreset: Identifiable, Hashable, Sendable {
     let requiresAPIKey: Bool
     let notes: String
 
-    static let openCodeZen = ProviderPreset(
-        id: "opencode", name: "OpenCode Zen", kind: .openAICompatible,
-        baseURL: "https://opencode.ai/inference/openai/v1",
-        modelsURL: "https://opencode.ai/zen/v1/models",
-        model: "deepseek-v4.1-flash-free", requiresAPIKey: true,
-        notes: "Free models are marked “free” in the model list. Free providers may use prompts to improve their models."
-    )
-    static let ollama = ProviderPreset(
-        id: "ollama", name: "Ollama (this Mac)", kind: .openAICompatible,
-        baseURL: "http://localhost:11434/v1", modelsURL: "", model: "gpt-oss:20b", requiresAPIKey: false,
-        notes: "Runs on this Mac: private and free, but slower and less capable than large hosted models."
+    static let openRouter = ProviderPreset(
+        id: "openrouter", name: "OpenRouter", kind: .openAICompatible,
+        baseURL: "https://openrouter.ai/api/v1", modelsURL: "", model: "deepseek/deepseek-v4.1-flash", requiresAPIKey: true,
+        notes: "Hundreds of models with one key, billed from your OpenRouter credits. Avoid “:free” models for this: they're rate-limited and may log prompts. Check OpenRouter's privacy settings for which providers it may use."
     )
     static let bedrockErgo = ProviderPreset(
         id: "bedrock", name: "Amazon Bedrock (Ergo)", kind: .openAICompatible,
@@ -151,17 +144,12 @@ struct ProviderPreset: Identifiable, Hashable, Sendable {
         baseURL: "https://api.anthropic.com", modelsURL: "", model: "claude-opus-5-5", requiresAPIKey: true,
         notes: "Uses an Anthropic Console API key (not a Claude.ai subscription). Paid per token."
     )
-    static let openRouter = ProviderPreset(
-        id: "openrouter", name: "OpenRouter", kind: .openAICompatible,
-        baseURL: "https://openrouter.ai/api/v1", modelsURL: "", model: "", requiresAPIKey: true,
-        notes: "Many models, including some free ones (ids ending in “:free”)."
-    )
     static let custom = ProviderPreset(
         id: "custom", name: "Custom", kind: .openAICompatible,
         baseURL: "", modelsURL: "", model: "", requiresAPIKey: true, notes: ""
     )
 
-    static let all: [ProviderPreset] = [openCodeZen, ollama, bedrockErgo, anthropic, openRouter, custom]
+    static let all: [ProviderPreset] = [openRouter, anthropic, bedrockErgo, custom]
 }
 
 /// What a provider is used for. The choice is stored in UserDefaults by profile ID.

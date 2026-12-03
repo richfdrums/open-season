@@ -56,41 +56,34 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
 
 ## AI architecture (provider-agnostic)
 
-- `LLMProvider` protocol has two wire adapters:
-  - **OpenAI-compatible Chat Completions.** Covers OpenCode Zen, Ollama (local), OpenRouter, DeepSeek direct, and LM Studio.
-  - **Anthropic Messages.** Uses a Console API key. There is no official Swift SDK, so calls are raw HTTP.
-  - **Amazon Bedrock (e.g. Amazon Ergo-1.0)** also uses the OpenAI-compatible adapter:
-    - Base URL: `https://bedrock-runtime.<region>.amazonaws.com/openai/v1`
-    - Auth: Bedrock API key as a bearer token.
-    - Model: `us.amazon.ergo-1.0` or `global.amazon.ergo-1.0`.
-    - Paid: about $1 / $3 per million input / output tokens.
-    - No SigV4 is needed.
-- **Provider profiles:** name, adapter, base URL, model ID, and a Keychain key reference.
-  - A "Test connection" check probes tool calling and JSON output.
-- **Per-task model assignment:** Lookups, Report, Chat.
-- **Local tools** the agent loop exposes to any model:
-  - `search_brochure(plan, query)`: keyword or page search over the extracted brochure text. This keeps context small for small models.
-  - `fetch_url(url)`: URLSession; PDFs via PDFKit; JS-heavy pages via an offscreen WKWebView.
-  - `web_search(query)`: used only when the plan key links aren't enough. It comes from **MCP servers** that the user configures. The app is an MCP client (official Swift SDK), over stdio and HTTP. Free options:
-    - `duckduckgo-mcp-server` (uvx, no key)
-    - SearXNG MCP (self-hosted)
-    - Exa (keyless tier)
-  - `record_finding(...)`: emits a structured result.
+- **Default:** OpenRouter (one key, hundreds of models, pay-as-you-go), model `deepseek/deepseek-v4.1-flash`.
+  - OpenCode Zen and Ollama were dropped: OpenCode's free models only work inside OpenCode, and the local model was unreliable.
+- `LLMClient` protocol has two wire adapters:
+  - **OpenAI-compatible Chat Completions:** OpenRouter, Amazon Bedrock (Ergo), and others.
+    - On OpenRouter, Claude models get automatic prompt caching (top-level `cache_control`). DeepSeek caches on its own.
+    - Each lookup sends a `session_id`, so OpenRouter keeps it on one provider.
+    - `usage.cost` is recorded and shown in the report.
+  - **Anthropic Messages:** raw HTTP with a Console key. Thinking blocks are passed back unchanged, and refusal fallbacks are on.
+- **Provider profiles:** preset, base URL, model (searchable picker with prices and tool support), and API key in the Keychain.
+  - "Test Connection" checks a plain reply and a tool-call round trip.
+- **Per-task provider:** lookups, report writing, chat.
+- **Tools the agent loop gives any model:**
+  - `fetch_url`: pages and PDFs in chunks, links ranked with drug lists first, optional link filter. JavaScript pages are rendered in an offscreen WKWebView.
+  - `search_document`: passages around a drug name, with PDF page numbers.
+  - MCP servers (stdio) the user adds, e.g. DuckDuckGo search.
+  - `record_medication_finding` and `record_doctor_finding`.
+- **Verification:** "verified" requires that the cited document was fetched in this run and contains the quote. Otherwise the finding is downgraded to "likely".
 - **Privacy:**
-  - Send only medication names, doctor names / specialties, ZIP code, and roles / ages to the model.
-  - Never send family names.
-  - Free hosted models may use prompts for training. Prefer Ollama (local) when privacy matters.
+  - The model gets only medication names, doctor names and specialties, ZIP code, and roles and ages.
+  - It never gets family names.
+  - Avoid `:free` models.
 
 ## Risks
 
-- **OpenCode Zen free models may reject requests that do not come from the OpenCode client.**
-  - Fallbacks: Ollama local (`gpt-oss:20b` is installed), OpenRouter free models, or paid Zen / Anthropic.
-  - Possible: an "OpenCode local server" adapter that uses `opencode serve`.
-  - We will **not** spoof client identity.
 - **Provider directories** are often interactive search apps that a fetch cannot use.
-  - Mitigation: Unknown + direct link, and manual overrides.
-- **Small or free models** may be unreliable at tool calling and JSON output.
-  - Mitigation: schema validation, retries, small tool outputs, and the brochure search tool.
+  - Mitigation: Unknown + a direct link, and the family's own overrides.
+- **Insurer sites** hide drug lists behind many links, or link to interactive cost tools.
+  - Mitigation: link ranking and filtering, prompts that steer to the PDF lists, and optional web search.
 
 ## Build order (each step leaves a working app)
 
@@ -106,7 +99,10 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
    - Markdown report with a frozen input snapshot, rendered by marked + DOMPurify in WKWebView.
    - Saved history.
    - Copy, export, and print to PDF.
-4. **AI layer:** providers, profiles, Keychain, test connection, agent loop + tools, lookups with sources, overrides.
+4. ✅ **AI layer:**
+   - Providers, Keychain storage, and Test Connection.
+   - Tools, MCP servers, and the agent loop.
+   - Lookups from reports, with sources, confidence, overrides, and drug costs.
 5. **AI report writer + per-report model selection.**
 6. **"Ask AI" chat sidebar.**
 
@@ -123,7 +119,7 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
 
 ## Open questions
 
-- OpenCode Zen API key: does direct API access to the free models work?
+- First full OpenRouter lookup run: check accuracy against the FEP Blue Basic 2027 drug list.
 - Brochure PDF URL pattern on opm.gov (needed in step 4).
 
 ## Building

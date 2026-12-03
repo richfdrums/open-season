@@ -307,6 +307,18 @@ struct LookupAgentTests {
         #expect(contents[2][0] == long)
     }
 
+    @Test func quotesCopiedFromSearchResultsStillVerify() async throws {
+        let host = uniqueHost()
+        let url = "https://\(host)/rx"
+        MockURLProtocol.enqueue(host: host, [.init(status: 200, body: formularyHTML, headers: ["Content-Type": "text/html"])])
+        let store = DocumentStore(session: MockURLProtocol.session())
+        _ = try await store.document(for: url)
+        let collector = FindingsCollector(job: lookupJob(), store: store)
+        let check = await collector.checkSource(url: url, quote: "[Page 3] …SKYRIZI (risankizumab-rzaa) injection…", confidence: .verified)
+        #expect(check.confidence == .verified)
+        #expect(check.note == nil)
+    }
+
     @Test func squashIgnoresSpacingAndPunctuation() {
         #expect(FindingsCollector.squash("SKYRIZI (risankizumab-rzaa)\n  Tier 4") == "skyrizirisankizumabrzaatier4")
     }
