@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Read-only summary of the global inputs. Editing happens in Settings.
 struct HouseholdOverviewView: View {
+    @Environment(CatalogStore.self) private var store
     @Query private var households: [Household]
     @Query(sort: \FamilyMember.sortOrder) private var members: [FamilyMember]
     @Query(sort: \Doctor.name) private var doctors: [Doctor]
@@ -13,8 +14,18 @@ struct HouseholdOverviewView: View {
             if let household = households.first {
                 Section("Coverage") {
                     LabeledContent("ZIP code", value: household.zipCode)
+                    LabeledContent(
+                        "County",
+                        value: household.countyName.isEmpty
+                            ? "Not set"
+                            : "\(household.countyName), \(household.stateCode)"
+                    )
                     LabeledContent("Enrollment type", value: household.enrollmentType.displayName)
-                    LabeledContent("Current plan", value: household.currentPlanName)
+                    LabeledContent(
+                        "Current plan",
+                        value: store.catalog?.plan(withKey: household.currentPlanKey)?.displayName
+                            ?? household.currentPlanName
+                    )
                 }
             }
 

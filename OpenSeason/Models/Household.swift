@@ -28,6 +28,13 @@ final class Household {
     var createdAt: Date
     /// The last `DefaultDataSeeder` version applied to this store.
     var seedVersion: Int = 0
+    /// Two-letter state code, e.g. "VA". Empty until set.
+    var stateCode: String = ""
+    /// County FIPS code, e.g. 51059 (Fairfax County). 0 means not set.
+    var countyFIPS: Int = 0
+    var countyName: String = ""
+    /// `CatalogPlan.key` of the current plan, e.g. "11|basic option". Empty until chosen.
+    var currentPlanKey: String = ""
 
     init(
         zipCode: String,
@@ -44,6 +51,15 @@ final class Household {
     var enrollmentType: EnrollmentType {
         get { EnrollmentType(rawValue: enrollmentTypeRaw) ?? .selfAndFamily }
         set { enrollmentTypeRaw = newValue.rawValue }
+    }
+
+    var coverageLocation: CoverageLocation {
+        CoverageLocation(zip: zipCode, state: stateCode, countyFIPS: countyFIPS == 0 ? nil : countyFIPS)
+    }
+
+    func setCurrentPlan(_ plan: CatalogPlan) {
+        currentPlanKey = plan.key
+        currentPlanName = plan.displayName
     }
 }
 

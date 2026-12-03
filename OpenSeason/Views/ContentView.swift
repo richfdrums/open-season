@@ -36,11 +36,7 @@ struct ContentView: View {
                     description: Text("Comparison reports come in build step 3.")
                 )
             case .plans:
-                ContentUnavailableView(
-                    "Plan Catalog",
-                    systemImage: "list.bullet.rectangle",
-                    description: Text("OPM plan data import comes in build step 2.")
-                )
+                PlanCatalogView()
             case .household:
                 HouseholdOverviewView()
             }

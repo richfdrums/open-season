@@ -16,8 +16,13 @@ enum DefaultHousehold {
     }
 
     static let zipCode = "22102"
+    static let stateCode = "VA"
+    static let countyFIPS = 51059
+    static let countyName = "Fairfax"
     static let enrollmentType = EnrollmentType.selfAndFamily
     static let currentPlanName = "BCBS FEP Blue Basic"
+    /// `CatalogPlan.key` for Blue Cross and Blue Shield Service Benefit Plan, Basic Option (plan code 11).
+    static let currentPlanKey = "11|basic option"
     /// The year the ages below were given in.
     static let agesAsOfYear = 2026
     static let members: [Member] = [
@@ -38,7 +43,7 @@ enum DefaultHousehold {
 /// existing stores get new defaults, and user edits and deletions stay as they are.
 @MainActor
 enum DefaultDataSeeder {
-    static let currentVersion = 2
+    static let currentVersion = 3
 
     /// Plan name written by seed version 1, before the plan option was known.
     static let versionOneCurrentPlanName = "BCBS FEP Blue"
@@ -67,6 +72,20 @@ enum DefaultDataSeeder {
                 household.currentPlanName = DefaultHousehold.currentPlanName
             }
             try insertMedications(in: context)
+            changed = true
+        }
+
+        if household.seedVersion < 3 {
+            // Location: only for the default ZIP code, and only if not set.
+            if household.stateCode.isEmpty && household.zipCode == DefaultHousehold.zipCode {
+                household.stateCode = DefaultHousehold.stateCode
+                household.countyFIPS = DefaultHousehold.countyFIPS
+                household.countyName = DefaultHousehold.countyName
+            }
+            // Link the default current plan to its catalog entry.
+            if household.currentPlanKey.isEmpty && household.currentPlanName == DefaultHousehold.currentPlanName {
+                household.currentPlanKey = DefaultHousehold.currentPlanKey
+            }
             changed = true
         }
 

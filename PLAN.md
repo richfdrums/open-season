@@ -59,14 +59,22 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
 - `LLMProvider` protocol has two wire adapters:
   - **OpenAI-compatible Chat Completions.** Covers OpenCode Zen, Ollama (local), OpenRouter, DeepSeek direct, and LM Studio.
   - **Anthropic Messages.** Uses a Console API key. There is no official Swift SDK, so calls are raw HTTP.
-  - Later: **AWS** adapter (TBD, see open questions).
+  - **Amazon Bedrock (e.g. Amazon Ergo-1.0)** also uses the OpenAI-compatible adapter:
+    - Base URL: `https://bedrock-runtime.<region>.amazonaws.com/openai/v1`
+    - Auth: Bedrock API key as a bearer token.
+    - Model: `us.amazon.ergo-1.0` or `global.amazon.ergo-1.0`.
+    - Paid: about $1 / $3 per million input / output tokens.
+    - No SigV4 is needed.
 - **Provider profiles:** name, adapter, base URL, model ID, and a Keychain key reference.
   - A "Test connection" check probes tool calling and JSON output.
 - **Per-task model assignment:** Lookups, Report, Chat.
 - **Local tools** the agent loop exposes to any model:
   - `search_brochure(plan, query)`: keyword or page search over the extracted brochure text. This keeps context small for small models.
   - `fetch_url(url)`: URLSession; PDFs via PDFKit; JS-heavy pages via an offscreen WKWebView.
-  - `web_search(query)`: pluggable backend (TBD).
+  - `web_search(query)`: used only when the plan key links aren't enough. It comes from **MCP servers** that the user configures. The app is an MCP client (official Swift SDK), over stdio and HTTP. Free options:
+    - `duckduckgo-mcp-server` (uvx, no key)
+    - SearXNG MCP (self-hosted)
+    - Exa (keyless tier)
   - `record_finding(...)`: emits a structured result.
 - **Privacy:**
   - Send only medication names, doctor names / specialties, ZIP code, and roles / ages to the model.
@@ -87,18 +95,31 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
 ## Build order (each step leaves a working app)
 
 1. ✅ **Scaffold:** project, SwiftData models, seeded defaults, Settings (household, family, doctors, medications).
-2. **Plan catalog:** OPM PUF import, ZIP / county filter, refresh, plan resource registry.
+2. ✅ **Plan catalog:**
+   - Imports the 4 OPM 2027 xlsx files, which are bundled with the app and can be refreshed from OPM.
+   - 118 plan options.
+   - State / county / ZIP availability filter.
+   - The plan key supplies each plan's provider directory and formulary URLs (the link registry).
 3. **Cost engine + report view:** deterministic report, Markdown rendering, saved history.
 4. **AI layer:** providers, profiles, Keychain, test connection, agent loop + tools, lookups with sources, overrides.
 5. **AI report writer + per-report model selection.**
 6. **"Ask AI" chat sidebar.**
 
+## Decided
+
+- Current plan: FEP Blue Basic (plan code 11, Self & Family enrollment code 112).
+- Location: ZIP 22102, Fairfax County, VA (FIPS 51059).
+- Medications:
+  - Skyrizi: Pat
+  - Wegovy: Pat
+  - Methylphenidate: Quinn
+  - Climara Pro (estrogen patch): Dana
+- "AWS Ergo" is Amazon Ergo-1.0, an open-weight model on Amazon Bedrock.
+
 ## Open questions
 
-- Current plan option: FEP Blue Basic, Standard, or Focus?
-- Web search backend for non-Anthropic models.
-- "AWS Ergo": which AWS service is meant (e.g. Amazon Bedrock)?
-- Seed the medications from NOTES.md (Skyrizi, methylphenidate, estrogen patch, Wegovy / Zepbound)? Who takes which?
+- OpenCode Zen API key: does direct API access to the free models work?
+- Brochure PDF URL pattern on opm.gov (needed in step 4).
 
 ## Building
 
