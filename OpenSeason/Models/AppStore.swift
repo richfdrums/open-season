@@ -11,6 +11,7 @@ enum AppStore {
             Medication.self,
             ComparisonReport.self,
             AIProviderProfile.self,
+            MCPServer.self,
         ])
     }
 

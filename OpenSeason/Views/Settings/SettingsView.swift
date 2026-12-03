@@ -21,6 +21,9 @@ struct SettingsView: View {
             Tab("AI", systemImage: "sparkles") {
                 AISettingsView()
             }
+            Tab("Search", systemImage: "magnifyingglass") {
+                SearchToolsSettingsView()
+            }
         }
         .frame(width: 680, height: 560)
     }
