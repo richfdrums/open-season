@@ -100,7 +100,12 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
    - 118 plan options.
    - State / county / ZIP availability filter.
    - The plan key supplies each plan's provider directory and formulary URLs (the link registry).
-3. **Cost engine + report view:** deterministic report, Markdown rendering, saved history.
+3. ✅ **Cost engine + report view:**
+   - Copay / coinsurance / deductible / out-of-pocket-max model with low / expected / worst-case scenarios and HSA / HRA credits.
+   - Usage settings.
+   - Markdown report with a frozen input snapshot, rendered by marked + DOMPurify in WKWebView.
+   - Saved history.
+   - Copy, export, and print to PDF.
 4. **AI layer:** providers, profiles, Keychain, test connection, agent loop + tools, lookups with sources, overrides.
 5. **AI report writer + per-report model selection.**
 6. **"Ask AI" chat sidebar.**

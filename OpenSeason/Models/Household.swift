@@ -35,6 +35,8 @@ final class Household {
     var countyName: String = ""
     /// `CatalogPlan.key` of the current plan, e.g. "11|basic option". Empty until chosen.
     var currentPlanKey: String = ""
+    /// JSON-encoded `UsageAssumptions`; nil means defaults.
+    var usageData: Data?
 
     init(
         zipCode: String,
@@ -55,6 +57,11 @@ final class Household {
 
     var coverageLocation: CoverageLocation {
         CoverageLocation(zip: zipCode, state: stateCode, countyFIPS: countyFIPS == 0 ? nil : countyFIPS)
+    }
+
+    var usage: UsageAssumptions {
+        get { usageData.flatMap { try? JSONDecoder().decode(UsageAssumptions.self, from: $0) } ?? .defaults }
+        set { usageData = try? JSONEncoder().encode(newValue) }
     }
 
     func setCurrentPlan(_ plan: CatalogPlan) {

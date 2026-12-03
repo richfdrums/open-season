@@ -98,6 +98,7 @@ struct ManagedList<Model: PersistentModel, Row: View, Editor: View>: View {
 /// Standard Cancel / Save footer for editor sheets.
 struct EditorButtons: View {
     let canSave: Bool
+    var saveTitle = "Save"
     let onCancel: () -> Void
     let onSave: () -> Void
 
@@ -106,7 +107,7 @@ struct EditorButtons: View {
             Spacer()
             Button("Cancel", role: .cancel, action: onCancel)
                 .keyboardShortcut(.cancelAction)
-            Button("Save", action: onSave)
+            Button(saveTitle, action: onSave)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSave)
         }

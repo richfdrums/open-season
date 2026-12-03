@@ -30,11 +30,7 @@ struct ContentView: View {
         } detail: {
             switch selection {
             case .reports, nil:
-                ContentUnavailableView(
-                    "No Reports Yet",
-                    systemImage: "doc.text.magnifyingglass",
-                    description: Text("Comparison reports come in build step 3.")
-                )
+                ReportsView()
             case .plans:
                 PlanCatalogView()
             case .household:

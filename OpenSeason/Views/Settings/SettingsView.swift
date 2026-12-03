@@ -15,7 +15,10 @@ struct SettingsView: View {
             Tab("Medications", systemImage: "pills") {
                 MedicationsSettingsView()
             }
+            Tab("Usage", systemImage: "chart.bar") {
+                UsageSettingsView()
+            }
         }
-        .frame(width: 640, height: 480)
+        .frame(width: 680, height: 500)
     }
 }

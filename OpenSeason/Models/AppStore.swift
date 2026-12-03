@@ -9,6 +9,7 @@ enum AppStore {
             FamilyMember.self,
             Doctor.self,
             Medication.self,
+            ComparisonReport.self,
         ])
     }
 
