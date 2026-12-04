@@ -339,7 +339,10 @@ private struct FindingsInspector: View {
                 let resolved = ResolvedFindings.resolve(plan: plan, snapshot: snapshot, run: lookups, overrides: overrides.map(\.value))
                 let sameNetwork = snapshot.plans.filter { $0.key != plan.key && $0.networkGroup == plan.networkGroup }
                 Section {
-                    ForEach(resolved.medications, id: \.medication) { finding in
+                    // Row IDs include the plan: the same names appear in every plan's section, and
+                    // repeated IDs make the list show one plan's row in another's place.
+                    ForEach(resolved.medications.map { FindingRowItem(planKey: plan.key, name: $0.medication, value: $0) }) { row in
+                        let finding = row.value
                         FindingRow(
                             title: finding.medication,
                             status: finding.covered,
@@ -352,7 +355,8 @@ private struct FindingsInspector: View {
                             onSet: { set(plan: plan, kind: .medication, name: finding.medication, status: $0) }
                         )
                     }
-                    ForEach(resolved.doctors, id: \.doctor) { finding in
+                    ForEach(resolved.doctors.map { FindingRowItem(planKey: plan.key, name: $0.doctor, value: $0) }) { row in
+                        let finding = row.value
                         FindingRow(
                             title: finding.doctor,
                             status: finding.inNetwork,
@@ -397,6 +401,15 @@ private struct FindingsInspector: View {
         }
         try? context.save()
     }
+}
+
+/// One finding row, identified by plan and item.
+private struct FindingRowItem<Value>: Identifiable {
+    let planKey: String
+    let name: String
+    let value: Value
+
+    var id: String { "\(planKey)|\(name.lowercased())" }
 }
 
 private struct FindingRow: View {
