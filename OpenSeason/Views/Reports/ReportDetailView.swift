@@ -100,8 +100,9 @@ struct ReportDetailView: View {
         .toolbar {
             ToolbarItemGroup {
                 Menu {
+                    // Not disabled when nothing is pending: toolbar menu items don't refresh their
+                    // enabled state reliably. The runner says when there's nothing to do.
                     Button("Look Up Missing Items") { startLookups(.missingOnly) }
-                        .disabled(pendingLookups == 0)
                     Button("Look Up With a Different Model…") { modelChoiceTask = .lookups }
                     Divider()
                     Button("Redo All Lookups…") { confirmRedoAll = true }
