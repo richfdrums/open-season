@@ -108,7 +108,10 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
    - Dollar amounts checked against the report.
    - Marked out of date when the report changes.
    - Lookups and summaries can each use a different model for one run.
-6. **"Ask AI" chat sidebar.**
+6. ✅ **"Ask AI" chat sidebar:**
+   - A panel beside each report (next to Findings) that answers questions from the report's text, streamed as they're written.
+   - Names typed in questions are swapped for labels before sending and restored in answers.
+   - The conversation is saved with the report. Uses the "Ask AI chat" provider.
 
 ## Decided
 

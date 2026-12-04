@@ -18,6 +18,70 @@ struct OpenAICompatibleClient: LLMClient {
         return try Self.parseResponse(data, model: model)
     }
 
+    /// Streams text replies. Requests with tools use `send`, since chat needs no tools.
+    func stream(_ request: LLMRequest) -> AsyncThrowingStream<LLMStreamEvent, Error> {
+        guard request.tools.isEmpty else { return sendAsStream(request) }
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    var urlRequest = try urlRequest(for: request)
+                    if case .object(var body) = body(for: request) {
+                        body["stream"] = true
+                        body["stream_options"] = ["include_usage": true]
+                        urlRequest.httpBody = try JSONValue.object(body).jsonData()
+                    }
+                    let bytes = try await ServerSentEvents.open(urlRequest, session: transport.session)
+                    var text = ""
+                    var finishReason: String?
+                    var usage = LLMUsage()
+                    var model = self.model
+                    for try await event in ServerSentEvents.payloads(bytes) {
+                        if let error = event["error"] {
+                            throw LLMError.badResponse(error["message"]?.stringValue ?? error.jsonString)
+                        }
+                        if let name = event["model"]?.stringValue { model = name }
+                        let choice = event["choices"]?[0]
+                        if let delta = choice?["delta"]?["content"]?.stringValue, !delta.isEmpty {
+                            text += delta
+                            continuation.yield(.text(delta))
+                        }
+                        if let reason = choice?["finish_reason"]?.stringValue { finishReason = reason }
+                        if let usageJSON = event["usage"], usageJSON != .null { usage = Self.parseUsage(usageJSON) }
+                    }
+                    let stopReason: LLMStopReason = switch finishReason {
+                    case "length": .maxTokens
+                    case "content_filter": .refusal
+                    case "stop", .none: .endTurn
+                    case .some(let other): .other(other)
+                    }
+                    continuation.yield(.done(LLMResponse(
+                        turn: LLMAssistantTurn(text: text, toolCalls: [], providerContent: nil),
+                        stopReason: stopReason, usage: usage, model: model
+                    )))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private func sendAsStream(_ request: LLMRequest) -> AsyncThrowingStream<LLMStreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let response = try await send(request)
+                    continuation.yield(.done(response))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
     func listModels() async throws -> [LLMModelInfo] {
         var request = URLRequest(url: modelsURL ?? baseURL.appendingAPIPath("models"), timeoutInterval: 30)
         authorize(&request)
@@ -138,18 +202,21 @@ struct OpenAICompatibleClient: LLMClient {
         case .none: calls.isEmpty ? .endTurn : .toolUse
         }
 
-        let usageJSON = json["usage"]
-        let usage = LLMUsage(
-            inputTokens: Int(usageJSON?["prompt_tokens"]?.numberValue ?? 0),
-            outputTokens: Int(usageJSON?["completion_tokens"]?.numberValue ?? 0),
-            cachedInputTokens: usageJSON?["prompt_tokens_details"]?["cached_tokens"]?.numberValue.map { Int($0) },
-            cost: usageJSON?["cost"]?.numberValue // OpenRouter: credits charged for this request
-        )
+        let usage = parseUsage(json["usage"])
         return LLMResponse(
             turn: LLMAssistantTurn(text: text, toolCalls: calls, providerContent: nil),
             stopReason: stopReason,
             usage: usage,
             model: json["model"]?.stringValue ?? model
+        )
+    }
+
+    static func parseUsage(_ usageJSON: JSONValue?) -> LLMUsage {
+        LLMUsage(
+            inputTokens: Int(usageJSON?["prompt_tokens"]?.numberValue ?? 0),
+            outputTokens: Int(usageJSON?["completion_tokens"]?.numberValue ?? 0),
+            cachedInputTokens: usageJSON?["prompt_tokens_details"]?["cached_tokens"]?.numberValue.map { Int($0) },
+            cost: usageJSON?["cost"]?.numberValue // OpenRouter: credits charged for this request
         )
     }
 

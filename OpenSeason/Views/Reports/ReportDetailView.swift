@@ -18,7 +18,9 @@ struct ReportDetailView: View {
 
     @State private var webController = ReportWebController()
     @State private var exportError: String?
-    @State private var showFindings = false
+    @State private var showInspector = false
+    @State private var inspectorPane = InspectorPane.findings
+    @State private var chat = ChatSession()
     @State private var confirmRedoAll = false
     @State private var updateMessage: String?
     @State private var modelChoiceTask: AITask?
@@ -92,11 +94,26 @@ struct ReportDetailView: View {
                 .padding(10)
             }
         }
-        .inspector(isPresented: $showFindings) {
-            if let snapshot = report.snapshot {
-                FindingsInspector(snapshot: snapshot, lookups: report.lookupRun)
-                    .inspectorColumnWidth(min: 300, ideal: 380, max: 520)
+        .inspector(isPresented: $showInspector) {
+            VStack(spacing: 0) {
+                Picker("Panel", selection: $inspectorPane) {
+                    Text("Findings").tag(InspectorPane.findings)
+                    Text("Ask AI").tag(InspectorPane.chat)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(8)
+                Divider()
+                switch inspectorPane {
+                case .findings:
+                    if let snapshot = report.snapshot {
+                        FindingsInspector(snapshot: snapshot, lookups: report.lookupRun)
+                    }
+                case .chat:
+                    ChatPanel(report: report, session: chat)
+                }
             }
+            .inspectorColumnWidth(min: 300, ideal: 400, max: 560)
         }
         .toolbar {
             ToolbarItemGroup {
@@ -133,10 +150,14 @@ struct ReportDetailView: View {
                 }
                 .disabled(writing != nil || runner.isRunning(report))
                 .help("Have AI write a plain-English summary from this report's facts")
-                Toggle(isOn: $showFindings) {
+                Toggle(isOn: paneBinding(.findings)) {
                     Label("Findings", systemImage: "checklist")
                 }
                 .help("Review findings and set your own answers")
+                Toggle(isOn: paneBinding(.chat)) {
+                    Label("Ask AI", systemImage: "bubble.left.and.text.bubble.right")
+                }
+                .help("Ask AI questions about this report")
                 Button("Copy Markdown", systemImage: "doc.on.doc") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(markdown, forType: .string)
@@ -171,6 +192,22 @@ struct ReportDetailView: View {
         } message: {
             Text(exportError ?? "")
         }
+    }
+
+    enum InspectorPane: Hashable {
+        case findings
+        case chat
+    }
+
+    /// On when the side panel shows this pane; turning it on switches to it.
+    private func paneBinding(_ pane: InspectorPane) -> Binding<Bool> {
+        Binding(
+            get: { showInspector && inspectorPane == pane },
+            set: { on in
+                if on { inspectorPane = pane }
+                showInspector = on
+            }
+        )
     }
 
     private var lookupButtonTitle: String {

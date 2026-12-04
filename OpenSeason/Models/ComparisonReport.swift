@@ -16,6 +16,8 @@ final class ComparisonReport {
     @Attribute(.externalStorage) var lookupData: Data?
     /// JSON-encoded `ReportNarrative`; nil until an AI summary is written.
     @Attribute(.externalStorage) var narrativeData: Data?
+    /// JSON-encoded `[ChatMessage]` for the "Ask AI" chat; nil until the first question.
+    @Attribute(.externalStorage) var chatData: Data?
 
     init(snapshot: ReportSnapshot, markdown: String) throws {
         self.title = snapshot.title
@@ -34,6 +36,11 @@ final class ComparisonReport {
     var narrative: ReportNarrative? {
         get { narrativeData.flatMap { try? JSONDecoder().decode(ReportNarrative.self, from: $0) } }
         set { narrativeData = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+
+    var chat: [ChatMessage] {
+        get { chatData.flatMap { try? JSONDecoder().decode([ChatMessage].self, from: $0) } ?? [] }
+        set { chatData = newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue) }
     }
 
     var lookupRun: LookupRun? {

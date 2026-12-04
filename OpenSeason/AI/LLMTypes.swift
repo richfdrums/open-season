@@ -111,9 +111,73 @@ struct LLMModelInfo: Sendable, Hashable, Identifiable {
     }
 }
 
+/// Pieces of a streamed reply: text as it arrives, then the complete response.
+enum LLMStreamEvent: Sendable {
+    case text(String)
+    case done(LLMResponse)
+}
+
 protocol LLMClient: Sendable {
     func send(_ request: LLMRequest) async throws -> LLMResponse
     func listModels() async throws -> [LLMModelInfo]
+    /// Streams a text reply. Clients that can't stream send the whole reply as one piece.
+    func stream(_ request: LLMRequest) -> AsyncThrowingStream<LLMStreamEvent, Error>
+}
+
+extension LLMClient {
+    func stream(_ request: LLMRequest) -> AsyncThrowingStream<LLMStreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let response = try await send(request)
+                    if !response.turn.text.isEmpty { continuation.yield(.text(response.turn.text)) }
+                    continuation.yield(.done(response))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
+/// Server-sent events: reads `data:` lines and hands each JSON payload to `handle`.
+enum ServerSentEvents {
+    /// Opens the request and checks the status (reading the error body on failure).
+    static func open(_ request: URLRequest, session: URLSession) async throws -> URLSession.AsyncBytes {
+        let (bytes, response) = try await session.bytes(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            var body = Data()
+            for try await byte in bytes {
+                body.append(byte)
+                if body.count > 20_000 { break }
+            }
+            throw LLMError.http(status: status, message: HTTPTransport.errorMessage(from: body))
+        }
+        return bytes
+    }
+
+    /// Payloads of `data:` lines, stopping at `[DONE]`. Comment and `event:` lines are skipped.
+    static func payloads(_ bytes: URLSession.AsyncBytes) -> AsyncThrowingStream<JSONValue, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    for try await line in bytes.lines {
+                        guard line.hasPrefix("data:") else { continue }
+                        let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                        if payload == "[DONE]" { break }
+                        if let json = try? JSONValue.parse(Data(payload.utf8)) { continuation.yield(json) }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
 }
 
 enum LLMError: LocalizedError, Equatable {

@@ -25,6 +25,67 @@ struct AnthropicClient: LLMClient {
         return response
     }
 
+    /// Streams text replies (`stream: true`). Requests with tools use `send`.
+    func stream(_ request: LLMRequest) -> AsyncThrowingStream<LLMStreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    guard request.tools.isEmpty else {
+                        continuation.yield(.done(try await send(request)))
+                        continuation.finish()
+                        return
+                    }
+                    var urlRequest = try urlRequest(for: request)
+                    if case .object(var body) = body(for: request) {
+                        body["stream"] = true
+                        urlRequest.httpBody = try JSONValue.object(body).jsonData()
+                    }
+                    let bytes = try await ServerSentEvents.open(urlRequest, session: transport.session)
+                    var text = ""
+                    var stopReason: LLMStopReason = .endTurn
+                    var usage = LLMUsage()
+                    var model = self.model
+                    for try await event in ServerSentEvents.payloads(bytes) {
+                        switch event["type"]?.stringValue {
+                        case "message_start":
+                            if let name = event["message"]?["model"]?.stringValue { model = name }
+                            usage.inputTokens = Int(event["message"]?["usage"]?["input_tokens"]?.numberValue ?? 0)
+                            usage.cachedInputTokens = event["message"]?["usage"]?["cache_read_input_tokens"]?.numberValue.map { Int($0) }
+                        case "content_block_delta":
+                            if event["delta"]?["type"]?.stringValue == "text_delta", let delta = event["delta"]?["text"]?.stringValue {
+                                text += delta
+                                continuation.yield(.text(delta))
+                            }
+                        case "message_delta":
+                            if let reason = event["delta"]?["stop_reason"]?.stringValue {
+                                stopReason = switch reason {
+                                case "max_tokens": .maxTokens
+                                case "refusal": .refusal
+                                case "end_turn", "stop_sequence": .endTurn
+                                default: .other(reason)
+                                }
+                            }
+                            if let output = event["usage"]?["output_tokens"]?.numberValue { usage.outputTokens = Int(output) }
+                        case "error":
+                            throw LLMError.badResponse(event["error"]?["message"]?.stringValue ?? event.jsonString)
+                        default:
+                            break
+                        }
+                    }
+                    if stopReason == .refusal, text.isEmpty { throw LLMError.refusal }
+                    continuation.yield(.done(LLMResponse(
+                        turn: LLMAssistantTurn(text: text, toolCalls: [], providerContent: nil),
+                        stopReason: stopReason, usage: usage, model: model
+                    )))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
     func listModels() async throws -> [LLMModelInfo] {
         var request = URLRequest(url: baseURL.appendingAPIPath("v1/models?limit=100"), timeoutInterval: 30)
         headers(&request, beta: false)
