@@ -11,6 +11,10 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
         var status: Int
         var body: String
         var headers: [String: String] = [:]
+        /// Fails the request with this network error instead of replying.
+        var failure: URLError.Code? = nil
+
+        static func fail(_ code: URLError.Code) -> Reply { Reply(status: 0, body: "", failure: code) }
     }
 
     nonisolated(unsafe) private static var queues: [String: [Reply]] = [:]
@@ -48,6 +52,10 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
             return next
         }
         let resolved = reply ?? Reply(status: 500, body: "{\"error\":{\"message\":\"no mock reply\"}}")
+        if let failure = resolved.failure {
+            client?.urlProtocol(self, didFailWithError: URLError(failure))
+            return
+        }
         let response = HTTPURLResponse(url: request.url!, statusCode: resolved.status, httpVersion: nil, headerFields: resolved.headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(resolved.body.utf8))
@@ -221,6 +229,38 @@ struct OpenAICompatibleTests {
         #expect(requests.count == 2)
         #expect(requests[0].url?.path() == "/v1/chat/completions")
         #expect(requests[0].value(forHTTPHeaderField: "Authorization") == "Bearer sk-test")
+    }
+
+    @Test func retriesDroppedConnectionsAndTimeouts() async throws {
+        let host = uniqueHost()
+        MockURLProtocol.enqueue(host: host, [
+            .fail(.networkConnectionLost),
+            .fail(.timedOut),
+            .init(status: 200, body: "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"OK\"}}]}"),
+        ])
+        var client = client(host: host)
+        client.transport.networkRetryDelays = [0]
+        let response = try await client.send(LLMRequest(system: "", messages: [.user("hi")]))
+        #expect(response.turn.text == "OK")
+        #expect(MockURLProtocol.requests(host: host).count == 3)
+    }
+
+    @Test func givesUpOnNetworkErrorsAfterRetries() async throws {
+        let host = uniqueHost()
+        MockURLProtocol.enqueue(host: host, [.fail(.networkConnectionLost), .fail(.networkConnectionLost), .fail(.networkConnectionLost)])
+        var client = client(host: host) // maxRetries: 2
+        client.transport.networkRetryDelays = [0]
+        await #expect(throws: URLError.self) {
+            try await client.send(LLMRequest(system: "", messages: [.user("hi")]))
+        }
+        #expect(MockURLProtocol.requests(host: host).count == 3)
+
+        let other = uniqueHost()
+        MockURLProtocol.enqueue(host: other, [.fail(.badURL)])
+        await #expect(throws: URLError.self) {
+            try await self.client(host: other).send(LLMRequest(system: "", messages: [.user("hi")]))
+        }
+        #expect(MockURLProtocol.requests(host: other).count == 1, "not a network hiccup, so no retry")
     }
 
     @Test func reportsHTTPErrors() async throws {

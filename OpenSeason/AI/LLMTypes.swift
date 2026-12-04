@@ -141,11 +141,22 @@ struct HTTPTransport: Sendable {
     /// Longest server-requested wait we retry after. Longer waits (e.g. a used-up
     /// quota) fail at once, so the user sees the reason instead of a spinner.
     var maxRetryWait: Double = 20
+    /// Waits before retrying a dropped connection or timeout, one per attempt.
+    var networkRetryDelays: [Double] = [2, 10, 30]
 
     func send(_ request: URLRequest) async throws -> Data {
         var attempt = 0
         while true {
-            let (data, response) = try await session.data(for: request)
+            let data: Data
+            let response: URLResponse
+            do {
+                (data, response) = try await session.data(for: request)
+            } catch let error as URLError where Self.isTransient(error) && attempt < maxRetries {
+                let delay = networkRetryDelays.isEmpty ? 0 : networkRetryDelays[min(attempt, networkRetryDelays.count - 1)]
+                try await Task.sleep(for: .seconds(delay)) // throws if cancelled
+                attempt += 1
+                continue
+            }
             let http = response as? HTTPURLResponse
             let status = http?.statusCode ?? 0
             if (200..<300).contains(status) { return data }
@@ -164,6 +175,12 @@ struct HTTPTransport: Sendable {
             }
             throw LLMError.http(status: status, message: message)
         }
+    }
+
+    /// Network failures worth another try: a dropped connection, a timeout, or a brief loss of network.
+    static func isTransient(_ error: URLError) -> Bool {
+        [.networkConnectionLost, .timedOut, .notConnectedToInternet, .cannotConnectToHost,
+         .cannotFindHost, .dnsLookupFailed].contains(error.code)
     }
 
     static func describeWait(_ seconds: Double) -> String {
