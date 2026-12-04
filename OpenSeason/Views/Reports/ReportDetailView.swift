@@ -21,6 +21,10 @@ struct ReportDetailView: View {
     @State private var showFindings = false
     @State private var confirmRedoAll = false
     @State private var updateMessage: String?
+    @State private var modelChoiceTask: AITask?
+    @State private var writing: String?
+    @State private var writeTask: Task<Void, Never>?
+    @State private var summaryError: String?
 
     /// The family's current settings, in report form.
     private var currentInputs: ReportInputs? {
@@ -42,7 +46,8 @@ struct ReportDetailView: View {
     /// The report is rebuilt from its snapshot, lookups and the current overrides.
     private var markdown: String {
         guard let snapshot = report.snapshot else { return report.markdown }
-        return ReportComposer.markdown(for: snapshot, lookups: report.lookupRun, overrides: overrides.map(\.value))
+        return ReportComposer.markdown(for: snapshot, lookups: report.lookupRun, overrides: overrides.map(\.value),
+                                       narrative: report.narrative)
     }
 
     var body: some View {
@@ -65,11 +70,22 @@ struct ReportDetailView: View {
             if runner.isRunning(report) {
                 Divider()
                 LookupProgressView()
-            } else if let message = runner.lastError ?? runner.lastMessage ?? updateMessage {
+            } else if let writing {
                 Divider()
                 HStack {
-                    Label(message, systemImage: runner.lastError == nil ? "info.circle" : "exclamationmark.triangle")
-                        .foregroundStyle(runner.lastError == nil ? Color.secondary : Color.orange)
+                    ProgressView().controlSize(.small)
+                    Text("Writing summary with \(writing)…")
+                    Spacer()
+                    Button("Cancel", role: .cancel) { writeTask?.cancel() }
+                }
+                .padding(10)
+                .background(.bar)
+            } else if let message = summaryError ?? runner.lastError ?? runner.lastMessage ?? updateMessage {
+                Divider()
+                HStack {
+                    let isError = summaryError != nil || runner.lastError != nil
+                    Label(message, systemImage: isError ? "exclamationmark.triangle" : "info.circle")
+                        .foregroundStyle(isError ? Color.orange : Color.secondary)
                     Spacer()
                 }
                 .padding(10)
@@ -86,6 +102,7 @@ struct ReportDetailView: View {
                 Menu {
                     Button("Look Up Missing Items") { startLookups(.missingOnly) }
                         .disabled(pendingLookups == 0)
+                    Button("Look Up With a Different Model…") { modelChoiceTask = .lookups }
                     Divider()
                     Button("Redo All Lookups…") { confirmRedoAll = true }
                 } label: {
@@ -97,6 +114,23 @@ struct ReportDetailView: View {
                 .help(pendingLookups == 0
                       ? "Everything has been looked up. Use the menu to redo all lookups."
                       : "Look up \(pendingLookups) item(s) that haven't been checked yet")
+                Menu {
+                    Button(report.narrative == nil ? "Write Summary" : "Rewrite Summary") { writeSummary() }
+                    Button("Write With a Different Model…") { modelChoiceTask = .reportWriting }
+                    if report.narrative != nil {
+                        Divider()
+                        Button("Remove Summary", role: .destructive) {
+                            report.narrative = nil
+                            try? context.save()
+                        }
+                    }
+                } label: {
+                    Label(report.narrative == nil ? "Write Summary" : "Rewrite Summary", systemImage: "text.badge.star")
+                } primaryAction: {
+                    writeSummary()
+                }
+                .disabled(writing != nil || runner.isRunning(report))
+                .help("Have AI write a plain-English summary from this report's facts")
                 Toggle(isOn: $showFindings) {
                     Label("Findings", systemImage: "checklist")
                 }
@@ -116,6 +150,15 @@ struct ReportDetailView: View {
         .onChange(of: markdown) { _, updated in
             report.markdown = updated
         }
+        .sheet(item: $modelChoiceTask) { task in
+            ModelChoiceSheet(task: task, profiles: profiles) { config in
+                if task == .lookups {
+                    startLookups(.missingOnly, config: config)
+                } else {
+                    writeSummary(config: config)
+                }
+            }
+        }
         .confirmationDialog("Redo all lookups?", isPresented: $confirmRedoAll) {
             Button("Redo All Lookups", role: .destructive) { startLookups(.all) }
         } message: {
@@ -134,9 +177,42 @@ struct ReportDetailView: View {
         return pending == 0 ? "Lookups Done" : "Look Up \(pending) New"
     }
 
-    private func startLookups(_ mode: LookupPlanner.Mode) {
+    private func startLookups(_ mode: LookupPlanner.Mode, config: ProviderConfig? = nil) {
         updateMessage = nil
-        runner.start(report: report, context: context, profiles: profiles, servers: servers, mode: mode)
+        summaryError = nil
+        runner.start(report: report, context: context, profiles: profiles, servers: servers, mode: mode, configOverride: config)
+    }
+
+    /// Writes the "Our take" summary with the report-writing provider (or a one-off choice).
+    private func writeSummary(config override: ProviderConfig? = nil) {
+        summaryError = nil
+        updateMessage = nil
+        guard let snapshot = report.snapshot else { return }
+        guard let config = override ?? AITask.reportWriting.profile(from: profiles)?.config() else {
+            summaryError = "Add an AI provider in Settings → AI first."
+            return
+        }
+        let client: any LLMClient
+        do {
+            client = try LLMClientFactory.make(config)
+        } catch {
+            summaryError = error.localizedDescription
+            return
+        }
+        let input = ReportComposer.writerInput(for: snapshot, lookups: report.lookupRun, overrides: overrides.map(\.value))
+        writing = config.summary
+        writeTask = Task {
+            defer { writing = nil }
+            do {
+                let narrative = try await ReportWriter(client: client, providerSummary: config.summary)
+                    .write(report: input.markdown, aliases: input.aliases)
+                guard !Task.isCancelled else { return }
+                report.narrative = narrative
+                try? context.save()
+            } catch {
+                if !Task.isCancelled { summaryError = "Couldn't write the summary: \(error.localizedDescription)" }
+            }
+        }
     }
 
     private func updateFromSettings() {
@@ -311,5 +387,92 @@ private struct FindingRow: View {
             .help("Set your own answer for this plan")
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// Pick a provider and model for one run, without changing settings.
+private struct ModelChoiceSheet: View {
+    let task: AITask
+    let profiles: [AIProviderProfile]
+    let onRun: (ProviderConfig) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var profileID: UUID?
+    @State private var model = ""
+    @State private var models: [LLMModelInfo] = []
+    @State private var loading = false
+    @State private var loadError: String?
+    @State private var showPicker = false
+
+    private var profile: AIProviderProfile? { profiles.first { $0.profileID == profileID } }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    Picker("Provider", selection: $profileID) {
+                        ForEach(profiles) { Text($0.name).tag(Optional($0.profileID)) }
+                    }
+                    HStack {
+                        TextField("Model", text: $model)
+                        Button(loading ? "Loading…" : "Choose…") { Task { await choose() } }
+                            .disabled(loading || profile == nil)
+                            .popover(isPresented: $showPicker, arrowEdge: .trailing) {
+                                ModelPicker(models: models, selection: $model) { showPicker = false }
+                            }
+                    }
+                    if let loadError { Text(loadError).font(.caption).foregroundStyle(.red) }
+                } header: {
+                    Text(task == .lookups ? "Model for these lookups" : "Model for this summary")
+                } footer: {
+                    Text("Only for this run. Your settings don't change.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            EditorButtons(
+                canSave: profile != nil && !model.trimmingCharacters(in: .whitespaces).isEmpty,
+                saveTitle: task == .lookups ? "Run Lookups" : "Write Summary",
+                onCancel: { dismiss() },
+                onSave: run
+            )
+        }
+        .frame(width: 480, height: 260)
+        .onAppear {
+            let initial = task.profile(from: profiles)
+            profileID = initial?.profileID
+            model = initial?.model ?? ""
+        }
+        .onChange(of: profileID) { old, _ in
+            guard old != nil else { return }
+            model = profile?.model ?? ""
+            models = []
+        }
+    }
+
+    private func choose() async {
+        guard let profile else { return }
+        if models.isEmpty {
+            loading = true
+            defer { loading = false }
+            do {
+                var config = profile.config()
+                config.requiresAPIKey = false
+                models = try await LLMClientFactory.make(config).listModels()
+            } catch {
+                loadError = error.localizedDescription
+                return
+            }
+        }
+        showPicker = !models.isEmpty
+    }
+
+    private func run() {
+        guard let profile else { return }
+        var config = profile.config()
+        config.model = model.trimmingCharacters(in: .whitespaces)
+        dismiss()
+        onRun(config)
     }
 }

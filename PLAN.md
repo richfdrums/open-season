@@ -103,7 +103,11 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
    - Providers, Keychain storage, and Test Connection.
    - Tools, MCP servers, and the agent loop.
    - Lookups from reports, with sources, confidence, overrides, and drug costs.
-5. **AI report writer + per-report model selection.**
+5. ✅ **AI report writer + per-run model choice:**
+   - "Our take" summary written only from the report's text, with family names swapped for labels.
+   - Dollar amounts checked against the report.
+   - Marked out of date when the report changes.
+   - Lookups and summaries can each use a different model for one run.
 6. **"Ask AI" chat sidebar.**
 
 ## Decided

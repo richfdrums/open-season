@@ -330,7 +330,7 @@ private struct ProviderEditor: View {
 }
 
 /// Searchable list of a provider's models, with prices and tool support.
-private struct ModelPicker: View {
+struct ModelPicker: View {
     let models: [LLMModelInfo]
     @Binding var selection: String
     let onDone: () -> Void

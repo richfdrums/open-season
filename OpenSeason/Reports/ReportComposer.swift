@@ -34,7 +34,46 @@ enum ReportComposer {
         return Context(snapshot: snapshot, lookups: lookups, findings: findings, hasOverrides: !relevant.isEmpty)
     }
 
-    static func markdown(for snapshot: ReportSnapshot, lookups: LookupRun? = nil, overrides: [OverrideValue] = []) -> String {
+    static func markdown(
+        for snapshot: ReportSnapshot,
+        lookups: LookupRun? = nil,
+        overrides: [OverrideValue] = [],
+        narrative: ReportNarrative? = nil
+    ) -> String {
+        var parts = sections(for: snapshot, lookups: lookups, overrides: overrides)
+        if let narrative {
+            let basis = writerInput(for: snapshot, lookups: lookups, overrides: overrides).markdown
+            let section = narrativeSection(narrative, isStale: ReportWriter.hash(basis) != narrative.basisHash)
+            parts.insert(section, at: min(3, parts.count)) // after title, details line and caveat
+        }
+        return parts.joined(separator: "\n\n") + "\n"
+    }
+
+    /// What the summary writer sees: the report without its summary, with family names replaced
+    /// by labels. `aliases` maps labels back to names.
+    static func writerInput(for snapshot: ReportSnapshot, lookups: LookupRun?, overrides: [OverrideValue]) -> (markdown: String, aliases: [String: String]) {
+        let (anonymous, aliases) = snapshot.anonymized()
+        return (sections(for: anonymous, lookups: lookups, overrides: overrides).joined(separator: "\n\n") + "\n", aliases)
+    }
+
+    static func narrativeSection(_ narrative: ReportNarrative, isStale: Bool) -> String {
+        var lines = ["## Our take"]
+        var note = "_Written by AI (\(narrative.provider)) on \(narrative.createdAt.formatted(date: .abbreviated, time: .shortened)), "
+            + "using only this report's facts. The tables below are the source; check anything important there._"
+        if isStale {
+            note = "> **Out of date:** the report changed after this summary was written. Use **Rewrite Summary** to update it.\n\n" + note
+        }
+        lines.append(note)
+        lines.append(narrative.text)
+        if !narrative.uncheckedAmounts.isEmpty {
+            lines.append("> **Check these numbers:** \(narrative.uncheckedAmounts.joined(separator: ", ")) "
+                + "\(narrative.uncheckedAmounts.count == 1 ? "doesn't" : "don't") appear in the report itself. "
+                + "The AI may have worked them out or gotten them wrong.")
+        }
+        return lines.joined(separator: "\n\n")
+    }
+
+    private static func sections(for snapshot: ReportSnapshot, lookups: LookupRun?, overrides: [OverrideValue]) -> [String] {
         let context = context(for: snapshot, lookups: lookups, overrides: overrides)
         let snapshot = context.snapshot
         var out: [String] = []
@@ -50,7 +89,7 @@ enum ReportComposer {
 
         guard !snapshot.plans.isEmpty else {
             out.append("_No plans selected._")
-            return out.joined(separator: "\n\n")
+            return out
         }
 
         out.append(bottomLine(snapshot))
@@ -71,7 +110,7 @@ enum ReportComposer {
         }
         out.append("## Notes and sources")
         out.append(sources(snapshot))
-        return out.joined(separator: "\n\n") + "\n"
+        return out
     }
 
     // MARK: - Sections

@@ -30,6 +30,7 @@ final class LookupRunner {
         profiles: [AIProviderProfile],
         servers: [MCPServer],
         mode: LookupPlanner.Mode = .missingOnly,
+        configOverride: ProviderConfig? = nil,
         defaults: UserDefaults = .standard
     ) {
         guard !isRunning else { return }
@@ -45,11 +46,10 @@ final class LookupRunner {
             lastMessage = "Everything in this report has already been looked up."
             return
         }
-        guard let profile = AITask.lookups.profile(from: profiles, defaults: defaults) else {
+        guard let config = configOverride ?? AITask.lookups.profile(from: profiles, defaults: defaults)?.config() else {
             lastError = "Add an AI provider in Settings → AI first."
             return
         }
-        let config = profile.config()
         let client: any LLMClient
         do {
             client = try LLMClientFactory.make(config)
