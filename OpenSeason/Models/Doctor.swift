@@ -46,4 +46,24 @@ final class Doctor {
         "Ophthalmology",
         "Urgent care",
     ]
+
+    /// Surgical specialties, offered in their own submenu.
+    static let surgicalSpecialties = [
+        "General surgery",
+        "Colorectal surgery",
+        "Bariatric surgery",
+        "Breast surgery",
+        "Cardiothoracic surgery",
+        "Vascular surgery",
+        "Orthopedic surgery",
+        "Spine surgery",
+        "Hand surgery",
+        "Neurosurgery",
+        "Plastic surgery",
+        "ENT (otolaryngology)",
+        "Urology",
+        "Oral / maxillofacial surgery",
+        "Surgical oncology",
+        "Pediatric surgery",
+    ]
 }

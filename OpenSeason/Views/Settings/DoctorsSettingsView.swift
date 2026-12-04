@@ -63,6 +63,12 @@ private struct DoctorEditor: View {
                             ForEach(Doctor.commonSpecialties, id: \.self) { option in
                                 Button(option) { specialty = option }
                             }
+                            Divider()
+                            Menu("Surgery") {
+                                ForEach(Doctor.surgicalSpecialties, id: \.self) { option in
+                                    Button(option) { specialty = option }
+                                }
+                            }
                         } label: {
                             Image(systemName: "list.bullet")
                         }
