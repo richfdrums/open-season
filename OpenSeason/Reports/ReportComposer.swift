@@ -299,7 +299,8 @@ enum ReportComposer {
                 lines.append("- " + findingDetail(
                     name: finding.doctor, notes: [finding.details.nonEmpty],
                     sourceURL: finding.sourceURL, quote: finding.sourceQuote, validationNote: finding.validationNote,
-                    userConfirmed: finding.userConfirmed == true, userNote: finding.userNote
+                    userConfirmed: finding.userConfirmed == true, userNote: finding.userNote,
+                    sharedFrom: finding.sharedFrom
                 ))
             }
         }
@@ -446,6 +447,9 @@ enum ReportComposer {
         }
         parts.append(confidenceLabel(finding.confidence, userConfirmed: finding.userConfirmed == true))
         var cell = parts.joined(separator: " · ")
+        if finding.userConfirmed == true, let source = finding.sharedFrom {
+            cell += "<br>from your answer for \(source) (same network)"
+        }
         if finding.userConfirmed != true, finding.inNetwork != .yes, let url = finding.checkURL?.webURL {
             cell += "<br>[Check directory](\(url.absoluteString))"
         }
@@ -458,7 +462,7 @@ enum ReportComposer {
 
     static func findingDetail(
         name: String, notes: [String?], sourceURL: String?, quote: String?,
-        validationNote: String?, userConfirmed: Bool, userNote: String?
+        validationNote: String?, userConfirmed: Bool, userNote: String?, sharedFrom: String? = nil
     ) -> String {
         var text = "**\(name)**"
         let details = notes.compactMap(\.self).filter { !$0.isEmpty }
@@ -470,7 +474,11 @@ enum ReportComposer {
             text += " [Source](\(url.absoluteString))"
         }
         if let validationNote { text += " _(\(validationNote))_" }
-        if userConfirmed { text += " **You confirmed this**" + (userNote.map { ": \($0)" } ?? ".") }
+        if userConfirmed {
+            text += " **You confirmed this**"
+            if let sharedFrom { text += " for \(sharedFrom), which uses the same brochure, service area and network" }
+            text += userNote.map { ": \($0)" } ?? "."
+        }
         return text
     }
 

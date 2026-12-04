@@ -16,9 +16,13 @@ final class FindingOverride {
     var statusRaw: String
     var note: String
     var updatedAt: Date
+    /// The plan's `networkGroup` when the answer was set; doctor answers apply to the whole group.
+    var networkGroup: String?
 
-    init(planKey: String, kind: FindingKind, itemName: String, status: TriState, note: String = "", updatedAt: Date = .now) {
+    init(planKey: String, kind: FindingKind, itemName: String, status: TriState, note: String = "",
+         updatedAt: Date = .now, networkGroup: String? = nil) {
         self.planKey = planKey
+        self.networkGroup = networkGroup
         self.kindRaw = kind.rawValue
         self.itemName = itemName
         self.statusRaw = status.rawValue
@@ -28,7 +32,7 @@ final class FindingOverride {
 
     var value: OverrideValue {
         OverrideValue(planKey: planKey, kind: FindingKind(rawValue: kindRaw) ?? .medication, itemName: itemName,
-                      status: TriState(rawValue: statusRaw) ?? .unknown, note: note)
+                      status: TriState(rawValue: statusRaw) ?? .unknown, note: note, networkGroup: networkGroup)
     }
 }
 
@@ -38,9 +42,18 @@ struct OverrideValue: Codable, Sendable, Hashable {
     let itemName: String
     let status: TriState
     let note: String
+    var networkGroup: String? = nil
 
     func matches(planKey: String, kind: FindingKind, itemName: String) -> Bool {
         self.planKey == planKey && self.kind == kind && self.itemName.lowercased() == itemName.lowercased()
+    }
+
+    /// A doctor answer set for another option on the same network. Answers saved before
+    /// groups were stored fall back to the report's own plans.
+    func sharesNetwork(with plan: CatalogPlan, snapshot: ReportSnapshot, itemName: String) -> Bool {
+        guard kind == .doctor, planKey != plan.key, self.itemName.lowercased() == itemName.lowercased() else { return false }
+        let group = networkGroup ?? snapshot.plans.first { $0.key == planKey }?.networkGroup
+        return group == plan.networkGroup
     }
 }
 
@@ -66,10 +79,14 @@ struct ResolvedFindings: Sendable {
         let doctors = snapshot.doctors.map { entry -> DoctorFinding in
             var finding = result?.doctors.first { $0.doctor.lowercased() == entry.name.lowercased() }
                 ?? .notFound(entry.name, note: run == nil ? "Not checked yet." : "Not checked for this plan.", checkURL: checkURL)
-            if let override = overrides.first(where: { $0.matches(planKey: plan.key, kind: .doctor, itemName: entry.name) }) {
+            let exact = overrides.first { $0.matches(planKey: plan.key, kind: .doctor, itemName: entry.name) }
+            if let override = exact ?? overrides.first(where: { $0.sharesNetwork(with: plan, snapshot: snapshot, itemName: entry.name) }) {
                 finding.inNetwork = override.status
                 finding.userConfirmed = true
                 finding.userNote = override.note.nonEmpty
+                if exact == nil {
+                    finding.sharedFrom = snapshot.plans.first { $0.key == override.planKey }?.optionName ?? "another option"
+                }
             }
             return finding
         }

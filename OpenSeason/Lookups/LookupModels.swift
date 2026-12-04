@@ -83,6 +83,8 @@ struct DoctorFinding: Codable, Sendable, Hashable {
     var userConfirmed: Bool?
     var userNote: String?
     var placeholder: Bool?
+    /// The option the family's answer was set on, when it's shared from another option on the same network.
+    var sharedFrom: String?
 
     static func notFound(_ doctor: String, note: String, checkURL: String?) -> DoctorFinding {
         DoctorFinding(doctor: doctor, inNetwork: .unknown, details: note, sourceURL: nil, sourceQuote: nil,

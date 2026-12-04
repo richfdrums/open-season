@@ -25,6 +25,7 @@ struct ReportDetailView: View {
     @State private var writing: String?
     @State private var writeTask: Task<Void, Never>?
     @State private var summaryError: String?
+    @AppStorage(LookupPlanner.includeDoctorsKey) private var includeDoctors = true
 
     /// The family's current settings, in report form.
     private var currentInputs: ReportInputs? {
@@ -40,7 +41,7 @@ struct ReportDetailView: View {
     }
 
     private var pendingLookups: Int {
-        report.snapshot.map { LookupPlanner.pendingCount(for: $0, existing: report.lookupRun) } ?? 0
+        report.snapshot.map { LookupPlanner.pendingCount(for: $0, existing: report.lookupRun, includeDoctors: includeDoctors) } ?? 0
     }
 
     /// The report is rebuilt from its snapshot, lookups and the current overrides.
@@ -222,7 +223,8 @@ struct ReportDetailView: View {
         do {
             report.snapshotData = try JSONEncoder().encode(snapshot.withInputs(currentInputs))
             try context.save()
-            let pending = LookupPlanner.pendingCount(for: snapshot.withInputs(currentInputs), existing: report.lookupRun)
+            let pending = LookupPlanner.pendingCount(for: snapshot.withInputs(currentInputs), existing: report.lookupRun,
+                                                     includeDoctors: includeDoctors)
             updateMessage = "Updated (\(changes.joined(separator: ", ")))."
                 + (pending > 0 ? " \(pending) new item(s) to look up: click Look Up \(pending) New." : "")
         } catch {
@@ -298,7 +300,8 @@ private struct FindingsInspector: View {
             }
             ForEach(snapshot.plans) { plan in
                 let resolved = ResolvedFindings.resolve(plan: plan, snapshot: snapshot, run: lookups, overrides: overrides.map(\.value))
-                Section(plan.displayName) {
+                let sameNetwork = snapshot.plans.filter { $0.key != plan.key && $0.networkGroup == plan.networkGroup }
+                Section {
                     ForEach(resolved.medications, id: \.medication) { finding in
                         FindingRow(
                             title: finding.medication,
@@ -307,6 +310,7 @@ private struct FindingsInspector: View {
                             detail: [finding.tier, finding.priorAuthorization == .yes ? "prior approval" : nil].compactMap(\.self).joined(separator: " · "),
                             confidence: finding.confidence,
                             userConfirmed: finding.userConfirmed == true,
+                            sharedFrom: nil,
                             sourceURL: finding.sourceURL ?? plan.formularyURL.webURL?.absoluteString,
                             onSet: { set(plan: plan, kind: .medication, name: finding.medication, status: $0) }
                         )
@@ -319,27 +323,40 @@ private struct FindingsInspector: View {
                             detail: finding.details,
                             confidence: finding.confidence,
                             userConfirmed: finding.userConfirmed == true,
+                            sharedFrom: finding.sharedFrom,
                             sourceURL: finding.sourceURL ?? finding.checkURL,
                             onSet: { set(plan: plan, kind: .doctor, name: finding.doctor, status: $0) }
                         )
+                    }
+                } header: {
+                    Text(plan.displayName)
+                } footer: {
+                    if !snapshot.doctors.isEmpty && !sameNetwork.isEmpty {
+                        Text("Same network as \(sameNetwork.map(\.optionName).joined(separator: ", ")): your doctor answers here apply there too.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
         }
     }
 
-    /// nil clears the family's answer.
+    /// nil clears the family's answer (for a shared doctor answer, on every option of that network).
     private func set(plan: CatalogPlan, kind: FindingKind, name: String, status: TriState?) {
         let existing = overrides.first { $0.value.matches(planKey: plan.key, kind: kind, itemName: name) }
         if let status {
             if let existing {
                 existing.statusRaw = status.rawValue
                 existing.updatedAt = .now
+                existing.networkGroup = plan.networkGroup
             } else {
-                context.insert(FindingOverride(planKey: plan.key, kind: kind, itemName: name, status: status))
+                context.insert(FindingOverride(planKey: plan.key, kind: kind, itemName: name, status: status,
+                                               networkGroup: plan.networkGroup))
             }
         } else if let existing {
             context.delete(existing)
+        } else if let shared = overrides.first(where: { $0.value.sharesNetwork(with: plan, snapshot: snapshot, itemName: name) }) {
+            context.delete(shared)
         }
         try? context.save()
     }
@@ -353,6 +370,7 @@ private struct FindingRow: View {
     let detail: String
     let confidence: Confidence
     let userConfirmed: Bool
+    let sharedFrom: String?
     let sourceURL: String?
     let onSet: (TriState?) -> Void
 
@@ -362,7 +380,7 @@ private struct FindingRow: View {
                 .foregroundStyle(status == .yes ? .green : status == .no ? .red : .secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.medium)
-                Text(userConfirmed ? "You confirmed" : confidence.displayName)
+                Text(userConfirmed ? (sharedFrom.map { "You confirmed for \($0) (same network)" } ?? "You confirmed") : confidence.displayName)
                     .font(.caption)
                     .foregroundStyle(userConfirmed ? .blue : .secondary)
                 if !detail.isEmpty {
@@ -378,7 +396,7 @@ private struct FindingRow: View {
                 Button(noLabel) { onSet(.no) }
                 if userConfirmed {
                     Divider()
-                    Button("Use AI finding") { onSet(nil) }
+                    Button(sharedFrom.map { "Use AI Finding (Also Clears \($0))" } ?? "Use AI Finding") { onSet(nil) }
                 }
             } label: {
                 Image(systemName: "pencil.circle")

@@ -68,6 +68,20 @@ struct CatalogPlan: Codable, Sendable, Identifiable, Hashable {
 
     var displayName: String { "\(carrierName) — \(optionName)" }
 
+    /// Options described in the same brochure for the same service area (e.g. Compass Rose
+    /// Standard and High) use the same provider network, so the family's doctor answers
+    /// can be shared between them. Brochures that cover several regions are split by area.
+    var networkGroup: String {
+        let brochure = brochureNumber.trimmingCharacters(in: .whitespaces).uppercased()
+        guard !brochure.isEmpty else { return key }
+        let area = serviceArea.map { rule in
+            [rule.nationwide ? "US" : "", rule.state.uppercased(), rule.statewide ? "all" : "",
+             rule.countyFIPS.map(String.init) ?? "", rule.countywide ? "county" : "", rule.zipCodes.sorted().joined(separator: ",")]
+                .joined(separator: "|")
+        }.sorted().joined(separator: ";")
+        return brochure + "#" + String(ReportWriter.hash(area).prefix(16))
+    }
+
     var isNationwide: Bool { serviceArea.contains { $0.nationwide } }
 
     func isAvailable(at location: CoverageLocation) -> Bool {

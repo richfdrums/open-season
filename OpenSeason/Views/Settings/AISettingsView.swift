@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AISettingsView: View {
     @Query(sort: \AIProviderProfile.createdAt) private var profiles: [AIProviderProfile]
+    @AppStorage(LookupPlanner.includeDoctorsKey) private var includeDoctors = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,9 +19,16 @@ struct AISettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                Section {
+                    Toggle("Look up doctors with AI", isOn: $includeDoctors)
+                } footer: {
+                    Text("Most plans' provider directories are search apps the AI can't use, so doctors usually come back \"unknown\" with a link to check. Turn this off to save time and cost. Reports still link each plan's directory, and you can set answers in Findings.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             .formStyle(.grouped)
-            .frame(height: 210)
+            .frame(height: 330)
 
             ManagedList(
                 items: profiles,

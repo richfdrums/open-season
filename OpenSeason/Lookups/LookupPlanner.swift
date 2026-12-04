@@ -15,14 +15,22 @@ enum LookupPlanner {
         let doctors: [DoctorQuery]
     }
 
-    /// Plans with something to look up, and just those items.
-    static func work(for snapshot: ReportSnapshot, existing: LookupRun?, mode: Mode) -> [Work] {
+    /// UserDefaults key for Settings → AI → "Look up doctors with AI" (on unless turned off).
+    static let includeDoctorsKey = "lookups.includeDoctors"
+
+    static func includesDoctors(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: includeDoctorsKey) as? Bool ?? true
+    }
+
+    /// Plans with something to look up, and just those items. With `includeDoctors` off,
+    /// only medications are looked up.
+    static func work(for snapshot: ReportSnapshot, existing: LookupRun?, mode: Mode, includeDoctors: Bool = true) -> [Work] {
         snapshot.plans.compactMap { plan in
             let result = mode == .all ? nil : existing?.result(for: plan.key)
             let medications = snapshot.medications
                 .filter { entry in !isAnswered(result?.medications.first { $0.medication.lowercased() == entry.name.lowercased() }) }
                 .map { MedicationQuery(name: $0.name, dosage: $0.dosage) }
-            let doctors = snapshot.doctors
+            let doctors = (includeDoctors ? snapshot.doctors : [])
                 .filter { entry in !isAnswered(result?.doctors.first { $0.doctor.lowercased() == entry.name.lowercased() }) }
                 .map { DoctorQuery(name: $0.name, specialty: $0.specialty, practice: $0.practice, location: $0.location) }
             guard !medications.isEmpty || !doctors.isEmpty else { return nil }
@@ -31,8 +39,8 @@ enum LookupPlanner {
     }
 
     /// Number of plan × item lookups still to do.
-    static func pendingCount(for snapshot: ReportSnapshot, existing: LookupRun?) -> Int {
-        work(for: snapshot, existing: existing, mode: .missingOnly)
+    static func pendingCount(for snapshot: ReportSnapshot, existing: LookupRun?, includeDoctors: Bool = true) -> Int {
+        work(for: snapshot, existing: existing, mode: .missingOnly, includeDoctors: includeDoctors)
             .reduce(0) { $0 + $1.medications.count + $1.doctors.count }
     }
 

@@ -41,9 +41,14 @@ final class LookupRunner {
             return
         }
         let existing = mode == .all ? nil : report.lookupRun
-        let work = LookupPlanner.work(for: snapshot, existing: existing, mode: mode)
+        let includeDoctors = LookupPlanner.includesDoctors(defaults)
+        let work = LookupPlanner.work(for: snapshot, existing: existing, mode: mode, includeDoctors: includeDoctors)
         guard !work.isEmpty else {
-            lastMessage = "Everything in this report has already been looked up."
+            let doctorsWaiting = !includeDoctors
+                && !LookupPlanner.work(for: snapshot, existing: existing, mode: mode, includeDoctors: true).isEmpty
+            lastMessage = doctorsWaiting
+                ? "All medications have been looked up. Doctor lookups are off in Settings → AI."
+                : "Everything in this report has already been looked up."
             return
         }
         guard let config = configOverride ?? AITask.lookups.profile(from: profiles, defaults: defaults)?.config() else {

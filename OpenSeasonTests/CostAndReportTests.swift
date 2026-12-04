@@ -10,12 +10,13 @@ func makePlan(
     option: String = "High Option",
     biweekly: Decimal? = 100,
     benefits: [String: String] = [:],
-    nationwide: Bool = true
+    nationwide: Bool = true,
+    brochure: String? = nil
 ) -> CatalogPlan {
     CatalogPlan(
         key: key, planCode: String(key.prefix(2)), optionName: option, carrierName: carrier,
         planName: "\(carrier) \(option)", networkType: "PPO", optionType: "Traditional",
-        brochureNumber: "RI 00-000", brochureName: "", drugListIDs: "", phone: "",
+        brochureNumber: brochure ?? "RI \(key)", brochureName: "", drugListIDs: "", phone: "",
         carrierURL: "https://example.com", sbcURL: "example.com/sbc",
         providerDirectoryURL: "www.example.com/providers", formularyURL: "https://example.com/drugs",
         enrollmentCodes: EnrollmentCodes(selfOnly: "AA1", selfPlusOne: "AA3", selfAndFamily: "AA2"),

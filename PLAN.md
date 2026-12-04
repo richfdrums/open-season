@@ -120,6 +120,8 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
   - Methylphenidate: Quinn
   - Climara Pro (estrogen patch): Dana
 - "AWS Ergo" is Amazon Ergo-1.0, an open-weight model on Amazon Bedrock.
+- Doctor answers you set apply to every option with the same brochure and service area (the same provider network, e.g. Compass Rose Standard and High). Drug answers don't, because drug lists can differ between options.
+- Doctor lookups can be turned off in Settings → AI: most provider directories are search apps the AI can't use.
 
 ## Open questions
 
