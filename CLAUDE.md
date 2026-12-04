@@ -1,0 +1,94 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+OpenSeason is a native macOS SwiftUI app that compares FEHB health plans for one household during Open Season. Read `README.md` for features and `docs/PLAN.md` for design decisions and build history.
+
+## Commands
+
+`xcode-select` may point at the Command Line Tools, so set `DEVELOPER_DIR` for `xcodebuild`. The `.xcodeproj` is generated and git-ignored. Run `xcodegen generate` after you add, remove or rename source files.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+xcodegen generate
+
+# All tests (Swift Testing). Use build-alt so you don't touch the app the user is running from build/.
+xcodebuild -project OpenSeason.xcodeproj -scheme OpenSeason -destination 'platform=macOS' -derivedDataPath build-alt test
+
+# One suite, or one test (note the trailing "()")
+xcodebuild ... test -only-testing:OpenSeasonTests/ReportChatTests
+xcodebuild ... test -only-testing:'OpenSeasonTests/ReportChatTests/anonymizesNamesTypedInQuestions()'
+
+# Build the app the user runs (build/Build/Products/Debug/OpenSeason.app)
+xcodebuild -project OpenSeason.xcodeproj -scheme OpenSeason -destination 'platform=macOS' -derivedDataPath build build
+```
+
+- There is no linter.
+- `LiveProviderTests` make real network calls and are off by default. To enable them, pass `TEST_RUNNER_OPENSEASON_LIVE=1`. The paid lookup test also needs `TEST_RUNNER_OPENROUTER_API_KEY`. Never commit a key.
+- Don't launch or relaunch the app yourself. The user may be running lookups in it. After you rebuild into `build/`, tell them to quit and reopen it.
+- SourceKit errors such as "cannot find type" or "No such module 'Testing'" are often stale indexing. Trust the `xcodebuild` result.
+
+## Architecture
+
+Swift 6 with complete strict concurrency, macOS 26+, and SwiftData. The only package dependency is ZIPFoundation, which reads the OPM `.xlsx` files.
+
+### Data flow of a report
+
+1. **Catalog** (`Catalog/`): the bundled OPM 2027 public use files (`Resources/OPM/2027`) are parsed into a `PlanCatalog`, which is cached as JSON in Application Support. Each `CatalogPlan` has:
+   - `key`: the plan code plus the option name, e.g. `"11|basic option"`. Overrides and lookups use this key.
+   - the plan's service area, benefits and rates
+   - its brochure, formulary and provider directory URLs
+   - `networkGroup`: the brochure plus a hash of the service area. Options with the same group share a provider network.
+2. **Snapshot** (`Reports/ReportSnapshot.swift`): when a report is created, the household, people, doctors, medications, usage assumptions and chosen plans are frozen into a `ReportSnapshot` and stored on `ComparisonReport`. Reports never read live settings. "Update from Settings" makes a new snapshot.
+3. **Costs** (`Costs/`): deterministic arithmetic with no AI. It computes premiums and out-of-pocket costs for each usage scenario.
+4. **Lookups** (`Lookups/`):
+   - `LookupPlanner` finds the work still pending (one job per plan, for its medications and doctors). This allows incremental "Look Up Missing Items" runs.
+   - `LookupRunner` (`@MainActor`) runs `LookupAgent`: a tool-calling loop over `ToolBox` (`fetch_url`, `search_document`, MCP tools, `record_*_finding`). Its results are merged into `LookupRun`.
+   - A finding is downgraded from "verified" to "likely" unless its quote is in a document that was fetched in the same run.
+5. **Overrides** (`Lookups/FindingOverride.swift`): answers the user sets in the Findings panel. They are stored separately from reports, so they apply to every report. `ResolvedFindings.resolve` merges the AI findings with the overrides:
+   - An exact plan match wins.
+   - Otherwise a doctor answer from another plan with the same `networkGroup` applies (`sharedFrom`).
+   - Drug answers are never shared between plans.
+6. **Markdown** (`Reports/ReportComposer.swift`): builds the report Markdown from the snapshot, lookups and overrides. `MarkdownWebView` renders it in WKWebView with the bundled `marked` + DOMPurify + `report.css`.
+7. **AI summary and chat** (`Reports/ReportWriter.swift`, `Reports/ReportChat.swift`, `Views/Reports/ChatPanel.swift`): the model gets only the report text. Both have no tools.
+   - `ReportWriter` checks the dollar amounts in its summary against the report. A summary is marked out of date when the hash of the report text changes.
+   - Chat streams through `LLMClient.stream`.
+
+### Privacy invariant: family names never reach a model
+
+`ReportSnapshot.anonymized()` replaces each family name with a label such as "Spouse (49)" and returns the `aliases` (label → name). Use it for every AI request.
+- `ReportChat.anonymize` also replaces names that the user types in a question.
+- `ReportWriter.restoreNames` puts names back for display only.
+- Stored chat messages and the lookup inputs keep the labels.
+- Tests check that names don't leak. Keep that coverage when you add a new AI path.
+
+### AI layer (`AI/`)
+
+- `LLMClient` is provider-neutral. It has two adapters: `OpenAICompatibleClient` (OpenRouter, the default) and `AnthropicClient` (raw HTTP, Messages API). `LLMClientFactory` builds one from a `ProviderConfig`.
+- `AIProviderProfile` (SwiftData) stores the provider settings. Its API key is in the Keychain (`Keychain.swift`).
+- `AITask` (`.lookups`, `.reportWriting`, `.chat`) chooses which profile is used for each task.
+- `HTTPTransport` retries HTTP 408, 429 and 5xx responses, and transient `URLError`s.
+- The default model is OpenRouter `deepseek/deepseek-v4.1-flash`. Don't add Ollama or OpenCode providers. They were removed on purpose.
+
+### Persistence
+
+- `AppStore` builds the SwiftData container: `~/Library/Application Support/OpenSeason/OpenSeason.store`. Tests get an in-memory store.
+- Store large blobs (snapshot, lookup run, chat) as `@Attribute(.externalStorage) Data` with Codable get/set wrappers on `ComparisonReport`.
+- New model properties need default values, so that existing stores migrate without a schema migration plan.
+- `DefaultDataSeeder` seeds the default household in numbered versions (`currentVersion`). To add a default, add a new version step. Don't edit an old step, because each step runs only once per store.
+
+### Test helpers
+
+- `MockURLProtocol` and `uniqueHost()` (`OpenSeasonTests/AIClientTests.swift`): queue HTTP replies (including failures) for each host. Give each test its own host.
+- `ScriptedClient` (`LookupAgentTests.swift`): an `LLMClient` that returns scripted turns, for agent-loop tests.
+- `ReportWriterTests().snapshot()` and `makePlan(...)` (`CostAndReportTests.swift`): build fixtures. `makePlan` gives each plan its own brochure by default, so plans don't share a network by accident.
+
+## Gotchas
+
+- In SwiftUI `List`/`ForEach`, IDs must be unique across the whole list, not only within one section. Repeated IDs made one plan's Findings rows show under another plan. Make the ID include the plan key.
+- Toolbar `Menu` items don't update their `.disabled` state reliably. Leave them enabled, and report "nothing to do" when the action runs.
+
+## Conventions
+
+- Use Conventional Commits. Branch prefixes are `feat/`, `fix/` and `doc/`.
+- Update `docs/PLAN.md` when you finish a build step or make a design decision.
