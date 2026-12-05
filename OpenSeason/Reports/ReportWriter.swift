@@ -20,9 +20,10 @@ struct ReportNarrative: Codable, Sendable, Hashable {
 struct ReportWriter: Sendable {
     let client: any LLMClient
     let providerSummary: String
+    var market: Market = .fehb
 
-    static let system = """
-    You help a family choose a US federal (FEHB) health plan. You are given their comparison report. \
+    static func system(for market: Market) -> String { """
+    You help a family choose a \(market.adjective) health plan. You are given their comparison report. \
     Write a short, plain-English summary for them.
 
     Rules:
@@ -38,11 +39,11 @@ struct ReportWriter: Sendable {
       **Watch out for:** 1–4 bullets on risks and unknowns.
       **Before you enroll:** 2–5 short checklist items (things to confirm, e.g. call a doctor's office).
     - No headings, no tables. About 200–350 words.
-    """
+    """ }
 
     func write(report markdown: String, aliases: [String: String]) async throws -> ReportNarrative {
         let response = try await client.send(LLMRequest(
-            system: Self.system,
+            system: Self.system(for: market),
             messages: [.user("Here is the report:\n\n" + markdown)],
             maxTokens: 8_000,
             effort: "medium"

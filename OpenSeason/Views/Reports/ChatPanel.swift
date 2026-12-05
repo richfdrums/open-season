@@ -58,7 +58,8 @@ final class ChatSession {
         }
         let request = ReportChat.request(
             report: input.markdown, messages: report.chat,
-            sessionID: "chat-\(Int(report.createdAt.timeIntervalSince1970))"
+            sessionID: "chat-\(Int(report.createdAt.timeIntervalSince1970))",
+            market: report.snapshot?.resolvedMarket ?? .fehb
         )
         streamingText = ""
         task = Task {

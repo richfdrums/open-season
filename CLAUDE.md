@@ -32,15 +32,22 @@ xcodebuild -project OpenSeason.xcodeproj -scheme OpenSeason -destination 'platfo
 
 Swift 6 with complete strict concurrency, macOS 26+, and SwiftData. The only package dependency is ZIPFoundation, which reads the OPM `.xlsx` files.
 
+### Markets
+
+A `Market` (`Markets/Market.swift`) is the insurance program a household shops in. Today there is only `.fehb`; Virginia's Insurance Marketplace is in progress on `feat/virginia-marketplace` (see `tools/vim-api.sh` for its guest API). A market supplies the plan data, the premium period and the wording that AI prompts and the report use ("OPM", "brochure", "biweekly").
+- Shared code reads a plan's prices and benefits through `PlanTerms` (`Markets/PlanTerms.swift`), never through a market's own format. FEHB builds it from OPM columns in `CatalogPlan.terms(for:)` (`Markets/FEHB/FEHB.swift`).
+- OPM-specific code (the import, `KeyBenefits`, enrollment types and rates) lives in `Markets/FEHB/`. The plan catalog views are still FEHB-only.
+- `Household.market` and `ReportSnapshot.market` default to FEHB, so stores and reports made before markets existed load unchanged.
+
 ### Data flow of a report
 
-1. **Catalog** (`Catalog/`): the bundled OPM 2027 public use files (`Resources/OPM/2027`) are parsed into a `PlanCatalog`, which is cached as JSON in Application Support. Each `CatalogPlan` has:
+1. **Catalog** (`Catalog/`, OPM import in `Markets/FEHB/`): the bundled OPM 2027 public use files (`Resources/OPM/2027`) are parsed into a `PlanCatalog`, which is cached as JSON in Application Support. Each `CatalogPlan` has:
    - `key`: the plan code plus the option name, e.g. `"11|basic option"`. Overrides and lookups use this key.
    - the plan's service area, benefits and rates
    - its brochure, formulary and provider directory URLs
    - `networkGroup`: the brochure plus a hash of the service area. Options with the same group share a provider network.
 2. **Snapshot** (`Reports/ReportSnapshot.swift`): when a report is created, the household, people, doctors, medications, usage assumptions and chosen plans are frozen into a `ReportSnapshot` and stored on `ComparisonReport`. Reports never read live settings. "Update from Settings" makes a new snapshot.
-3. **Costs** (`Costs/`): deterministic arithmetic with no AI. It computes premiums and out-of-pocket costs for each usage scenario.
+3. **Costs** (`Costs/`): deterministic arithmetic with no AI. `CostEngine.estimate(planKey:terms:…)` computes premiums and out-of-pocket costs for each usage scenario from a plan's `PlanTerms`.
 4. **Lookups** (`Lookups/`):
    - `LookupPlanner` finds the work still pending (one job per plan, for its medications and doctors). This allows incremental "Look Up Missing Items" runs.
    - `LookupRunner` (`@MainActor`) runs `LookupAgent`: a tool-calling loop over `ToolBox` (`fetch_url`, `search_document`, MCP tools, `record_*_finding`). Its results are merged into `LookupRun`.

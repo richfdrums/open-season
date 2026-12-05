@@ -243,7 +243,8 @@ struct ReportDetailView: View {
         writeTask = Task {
             defer { writing = nil }
             do {
-                let narrative = try await ReportWriter(client: client, providerSummary: config.summary)
+                let narrative = try await ReportWriter(client: client, providerSummary: config.summary,
+                                                       market: snapshot.resolvedMarket)
                     .write(report: input.markdown, aliases: input.aliases)
                 guard !Task.isCancelled else { return }
                 report.narrative = narrative

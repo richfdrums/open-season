@@ -112,6 +112,10 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
    - A panel beside each report (next to Findings) that answers questions from the report's text, streamed as they're written.
    - Names typed in questions are swapped for labels before sending and restored in answers.
    - The conversation is saved with the report. Uses the "Ask AI chat" provider.
+7. **Virginia's Insurance Marketplace** (in progress, branch `feat/virginia-marketplace`):
+   - ✅ Data source confirmed: the marketplace's guest shopping flow returns every plan for a household (per-person premiums, savings, plan costs, document links) and each named doctor's network status per plan. Its drug check is unreliable, so drugs use AI lookups. Helper: `tools/vim-api.sh`.
+   - ✅ Market split: `Market` + `PlanTerms`; FEHB code in `Markets/FEHB/`. FEHB reports and prompts are unchanged (checked byte for byte against `main`).
+   - Next: Virginia plan import, per-person premiums and subsidies, market choice in Settings, Virginia catalog view.
 
 ## Decided
 

@@ -116,19 +116,20 @@ enum ReportComposer {
     // MARK: - Sections
 
     static func caveat(_ context: Context) -> String {
+        let market = context.snapshot.resolvedMarket
         guard let lookups = context.lookups else {
             return """
-            > **About these numbers.** Premiums are exact (OPM data). Other costs are estimates from your usage \
+            > **About these numbers.** Premiums are exact (\(market.dataSource) data). Other costs are estimates from your usage \
             assumptions. **Drug coverage and doctor networks are not checked yet**: use **Run AI Lookups**, or check \
-            the links below. Before you decide, confirm details in each plan's official brochure.
+            the links below. Before you decide, confirm details in each plan's official \(market.planDocument).
             """
         }
         return """
-        > **About these numbers.** Premiums are exact (OPM data). Other costs are estimates. Drug coverage and \
+        > **About these numbers.** Premiums are exact (\(market.dataSource) data). Other costs are estimates. Drug coverage and \
         doctor networks were checked by AI (\(lookups.provider), \(lookups.startedAt.formatted(date: .abbreviated, time: .shortened))). \
         Each finding says how sure it is: **verified** means an official plan document says so and the app checked \
         the quote; **likely** means indirect evidence; **unknown** means not found. Answers you set yourself say \
-        **you confirmed**. Before you decide, confirm details in each plan's official brochure.
+        **you confirmed**. Before you decide, confirm details in each plan's official \(market.planDocument).
         """
     }
 
@@ -173,9 +174,9 @@ enum ReportComposer {
         let baselineEstimate = snapshot.plans.firstIndex { $0.key == snapshot.baselinePlanKey }.flatMap { estimates[$0] }
 
         var rows: [[String]] = []
-        rows.append(["Type"] + snapshot.plans.map { "\($0.networkType) · \($0.optionType)" })
-        rows.append(["Your premium, biweekly"] + snapshot.plans.map {
-            $0.rate(for: snapshot.enrollmentType)?.employeePays.map(money) ?? "—"
+        rows.append(["Type"] + snapshot.plans.map(\.kindDescription))
+        rows.append(["Your premium, \(snapshot.resolvedMarket.premiumPeriod)"] + snapshot.plans.map {
+            snapshot.terms(for: $0).premiumPerPeriod.map(money) ?? "—"
         })
         rows.append(["Your premium, year"] + estimates.map { $0?.annualPremium.map(money) ?? "—" })
         if !snapshot.medications.isEmpty {
@@ -308,24 +309,23 @@ enum ReportComposer {
     }
 
     static func benefitsTable(_ snapshot: ReportSnapshot) -> String {
-        let type = snapshot.enrollmentType
-        let benefits = snapshot.plans.map(\.benefits)
+        let terms = snapshot.plans.map(snapshot.terms(for:))
         var rows: [[String]] = [
-            ["Deductible"] + benefits.map { $0.deductible(for: type) ?? "—" },
-            ["Out-of-pocket max"] + benefits.map { $0.outOfPocketMaximum(for: type) ?? "—" },
-            ["Rx out-of-pocket max"] + benefits.map { $0.prescriptionOutOfPocketMaximum(for: type) ?? "—" },
+            ["Deductible"] + terms.map { $0.deductible ?? "—" },
+            ["Out-of-pocket max"] + terms.map { $0.outOfPocketMax ?? "—" },
+            ["Rx out-of-pocket max"] + terms.map { $0.prescriptionOutOfPocketMax ?? "—" },
             ["Health account"] + snapshot.plans.map { plan in
                 guard let estimate = snapshot.estimate(for: plan), let accountType = estimate.accountType else { return "None" }
                 return "\(accountType): \(money(estimate.accountContribution))"
             },
-            ["Primary care"] + benefits.map { $0.primaryCareVisit ?? "—" },
-            ["Specialist"] + benefits.map { $0.specialistVisit ?? "—" },
-            ["Mental health visit"] + benefits.map { $0.mentalHealthVisit ?? "—" },
-            ["Urgent care"] + benefits.map { $0.urgentCare ?? "—" },
-            ["Emergency room"] + benefits.map { $0.emergencyCare ?? "—" },
+            ["Primary care"] + terms.map { $0.costShare[.primaryCare] ?? "—" },
+            ["Specialist"] + terms.map { $0.costShare[.specialist] ?? "—" },
+            ["Mental health visit"] + terms.map { $0.costShare[.mentalHealth] ?? "—" },
+            ["Urgent care"] + terms.map { $0.costShare[.urgentCare] ?? "—" },
+            ["Emergency room"] + terms.map { $0.costShare[.emergency] ?? "—" },
         ]
         for tier in 0...5 {
-            let values = benefits.map { benefit in benefit.drugTiers.first { $0.tier == tier }?.description ?? "—" }
+            let values = terms.map { plan in plan.drugTiers.first { $0.tier == tier }?.description ?? "—" }
             if values.contains(where: { $0 != "—" }) { rows.append(["Drug tier \(tier)"] + values) }
         }
         return table(header: [""] + snapshot.plans.map { planHeader($0, snapshot) }, rows: rows)
@@ -408,7 +408,7 @@ enum ReportComposer {
     static func sources(_ snapshot: ReportSnapshot) -> String {
         var lines = ["- \(snapshot.dataCitation)"]
         for plan in snapshot.plans {
-            var parts = ["Brochure \(plan.brochureNumber)", "enrollment code \(plan.enrollmentCodes[snapshot.enrollmentType] ?? "—")"]
+            var parts = plan.sourceDetails(for: snapshot.enrollmentType)
             if let url = plan.sbcURL.webURL { parts.append("[summary of benefits](\(url.absoluteString))") }
             lines.append("- **\(plan.displayName):** " + parts.joined(separator: ", "))
         }
@@ -493,7 +493,7 @@ enum ReportComposer {
             if let link = url(plan).webURL {
                 return "- \(plan.displayName): [\(label())](\(link.absoluteString))"
             }
-            return "- \(plan.displayName): no link in OPM data"
+            return "- \(plan.displayName): no link in \(snapshot.resolvedMarket.dataSource) data"
         }.joined(separator: "\n")
     }
 

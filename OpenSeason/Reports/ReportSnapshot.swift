@@ -48,9 +48,18 @@ struct ReportSnapshot: Codable, Sendable {
     let dataCitation: String
     /// When the family's inputs were last refreshed from Settings (nil: never).
     var inputsUpdatedAt: Date? = nil
+    /// Nil in reports saved before markets existed, which are all FEHB.
+    var market: Market? = nil
+
+    var resolvedMarket: Market { market ?? .fehb }
 
     func estimate(for plan: CatalogPlan) -> PlanCostEstimate? {
         estimates.first { $0.planKey == plan.key }
+    }
+
+    /// The plan's terms for this report's household.
+    func terms(for plan: CatalogPlan) -> PlanTerms {
+        plan.terms(for: enrollmentType)
     }
 
     var inputs: ReportInputs {
@@ -171,7 +180,8 @@ extension ReportSnapshot {
             plans: plans,
             baselinePlanKey: baseline?.key ?? "",
             estimates: estimates,
-            dataCitation: catalog.source.citation
+            dataCitation: catalog.source.citation,
+            market: household.market
         )
     }
 }

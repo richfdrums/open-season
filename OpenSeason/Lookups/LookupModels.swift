@@ -112,6 +112,7 @@ struct LookupJob: Sendable {
     let zipCode: String
     let stateCode: String
     let enrollmentType: EnrollmentType
+    var market: Market = .fehb
 }
 
 struct PlanLookupResult: Codable, Sendable, Hashable {

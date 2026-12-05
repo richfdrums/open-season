@@ -106,61 +106,6 @@ struct CatalogPlan: Codable, Sendable, Identifiable, Hashable {
     var benefits: KeyBenefits { KeyBenefits(values: inNetwork) }
 }
 
-struct EnrollmentCodes: Codable, Sendable, Hashable {
-    var selfOnly: String?
-    var selfPlusOne: String?
-    var selfAndFamily: String?
-
-    subscript(type: EnrollmentType) -> String? {
-        get {
-            switch type {
-            case .selfOnly: selfOnly
-            case .selfPlusOne: selfPlusOne
-            case .selfAndFamily: selfAndFamily
-            }
-        }
-        set {
-            switch type {
-            case .selfOnly: selfOnly = newValue
-            case .selfPlusOne: selfPlusOne = newValue
-            case .selfAndFamily: selfAndFamily = newValue
-            }
-        }
-    }
-
-    var all: [String] { [selfOnly, selfPlusOne, selfAndFamily].compactMap(\.self) }
-}
-
-enum PayFrequency: String, Codable, Sendable, Hashable, CaseIterable {
-    case biweekly = "Biweekly"
-    case monthly = "Monthly"
-    case everyFourWeeks = "Every Four weeks"
-    case semiMonthly = "Semi-Monthly"
-}
-
-struct PlanRate: Codable, Sendable, Hashable {
-    /// OPM's rate type for non-postal active employees.
-    static let activeEmployeeRateType = "NP Active"
-
-    let rateType: String
-    let enrollmentType: EnrollmentType
-    let frequency: PayFrequency
-    let employeePays: Decimal?
-    let governmentPays: Decimal?
-}
-
-extension EnrollmentType {
-    /// Parses OPM labels: "Self", "Self Only", "Self Plus One", "Self & Family", "Self and Family".
-    init?(opmLabel: String) {
-        switch opmLabel.normalizedKey {
-        case "self", "self only": self = .selfOnly
-        case "self plus one", "self + one", "self+one": self = .selfPlusOne
-        case "self & family", "self and family": self = .selfAndFamily
-        default: return nil
-        }
-    }
-}
-
 extension String {
     /// Lowercased, trimmed, with runs of whitespace collapsed to one space.
     var normalizedKey: String {

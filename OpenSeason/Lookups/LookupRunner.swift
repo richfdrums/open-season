@@ -129,7 +129,8 @@ final class LookupRunner {
                 doctors: item.doctors,
                 zipCode: snapshot.zipCode,
                 stateCode: snapshot.stateCode,
-                enrollmentType: snapshot.enrollmentType
+                enrollmentType: snapshot.enrollmentType,
+                market: snapshot.resolvedMarket
             )
             let result = await agent.run(job) { [weak self] line in
                 await self?.append(line)

@@ -1,23 +1,6 @@
 import Foundation
 import SwiftData
 
-/// FEHB enrollment type. Premiums depend on it.
-enum EnrollmentType: String, CaseIterable, Identifiable, Codable, Sendable {
-    case selfOnly
-    case selfPlusOne
-    case selfAndFamily
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .selfOnly: "Self Only"
-        case .selfPlusOne: "Self Plus One"
-        case .selfAndFamily: "Self and Family"
-        }
-    }
-}
-
 /// The household's global inputs. There is exactly one.
 @Model
 final class Household {
@@ -37,6 +20,8 @@ final class Household {
     var currentPlanKey: String = ""
     /// JSON-encoded `UsageAssumptions`; nil means defaults.
     var usageData: Data?
+    /// `Market.rawValue`. Stores made before markets existed are FEHB.
+    var marketRaw: String = Market.fehb.rawValue
 
     init(
         zipCode: String,
@@ -53,6 +38,11 @@ final class Household {
     var enrollmentType: EnrollmentType {
         get { EnrollmentType(rawValue: enrollmentTypeRaw) ?? .selfAndFamily }
         set { enrollmentTypeRaw = newValue.rawValue }
+    }
+
+    var market: Market {
+        get { Market(rawValue: marketRaw) ?? .fehb }
+        set { marketRaw = newValue.rawValue }
     }
 
     var coverageLocation: CoverageLocation {
