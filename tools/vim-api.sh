@@ -9,6 +9,8 @@
 #   tools/vim-api.sh savings  <household.json>        Federal/state savings for a household
 #   tools/vim-api.sh plans    <household.json> [out]  Every plan for the household (JSON array)
 #   tools/vim-api.sh doctors  <household.json> <plan HIOS id> <name>   In-network doctor search
+#   tools/vim-api.sh counties <zip>                   Counties (FIPS codes) for a ZIP code
+#   tools/vim-api.sh find-doctor <zip> <name> [year] [miles]  Provider search, no shopping session needed
 #
 # Household file (see tools/households/sample.json):
 #   {"zipCode": "22102", "countyCode": "51059", "coverageYear": "2027", "householdIncome": 90000,
@@ -19,7 +21,7 @@
 set -euo pipefail
 
 HOST="https://enroll.marketplace.virginia.gov"
-UA="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+UA="${VIM_API_UA:-OpenSeason/1.0 (macOS)}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT_DIR="$HERE/out"
 JAR="$(mktemp)"
@@ -189,8 +191,25 @@ print(json.dumps({"searchKey": sys.argv[3], "userZip": h["zipCode"], "page": 1, 
         call POST /plandisplay-api/plandisplay/provider/doctors/innetwork/search -H "Content-Type: application/json" \
             -H "x-auth-type: keycloak" --data "$body"
         ;;
+    counties)
+        zip="${1:-}"
+        [[ "$zip" =~ ^[0-9]{5}$ ]] || die "give a 5-digit ZIP code"
+        call POST /hix/iex/validateZip -F "zip=$zip"
+        ;;
+    find-doctor)
+        zip="${1:-}"; name="${2:-}"; year="${3:-2027}"; miles="${4:-5}"
+        [[ "$zip" =~ ^[0-9]{5}$ && -n "$name" && "$year" =~ ^[0-9]{4}$ && "$miles" =~ ^[0-9]{1,3}$ ]] \
+            || die "usage: find-doctor <zip> <name> [year] [miles]"
+        start_session
+        body="$(python3 -I -c '
+import json, sys
+print(json.dumps({"searchKey": sys.argv[2], "userZip": sys.argv[1], "currentPage": 1, "pageSize": 25, "otherDistance": int(sys.argv[4]),
+                  "searchType": "doctor", "coverageYear": sys.argv[3], "bucket": "published", "services": [],
+                  "sortBy": "random", "sortOrder": "asc", "nextCursor": ""}))' "$zip" "$name" "$year" "$miles")"
+        call POST /plandisplay-api/plandisplay/doctors -H "Content-Type: application/json" -H "x-auth-type: keycloak" --data "$body"
+        ;;
     *)
-        sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
         exit 2
         ;;
 esac
