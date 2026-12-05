@@ -6,6 +6,10 @@ You describe your household once: who is covered, which doctors you see and whic
 
 It was built for one family's 2026 Open Season (plan year 2027). It is not an App Store app. You bring your own AI API key.
 
+![A comparison report with the Findings panel open](docs/screenshots/04-findings.png)
+
+The screenshots use a fictional sample household.
+
 ## Features
 
 - **Plan catalog.** All 2027 FEHB plan options from OPM's public use files: premiums, deductibles, out-of-pocket maximums, copays and service areas. You can filter it by state, county or ZIP code. The OPM files are bundled with the app, and you can refresh them from OPM.
@@ -19,6 +23,32 @@ It was built for one family's 2026 Open Season (plan year 2027). It is not an Ap
 - **Report summary.** An AI writes an "Our take" section using only the report's facts. The app checks every dollar amount in it against the report.
 - **Ask AI.** A chat panel next to each report answers questions about it, and the conversation is saved with the report.
 - **Export.** Copy a report as Markdown, export it as a Markdown file, or print it (or save it as a PDF).
+
+## Screenshots
+
+**Household overview.** The household, family, doctors and medications that every report uses.
+
+![Household overview](docs/screenshots/01-overview.png)
+
+**Plan catalog.** Every plan option available in your ZIP code, with your share of the premium and the key benefits.
+
+![Plan catalog](docs/screenshots/02-catalog.png)
+
+**Comparison report.** The bottom line and the cost tables, before any AI lookups.
+
+![Comparison report](docs/screenshots/03-report.png)
+
+**Our take.** The AI summary, written only from the report's facts.
+
+![AI summary](docs/screenshots/05-summary.png)
+
+**Ask AI.** Questions about the report, answered next to its drug coverage table.
+
+![Ask AI chat](docs/screenshots/06-chat.png)
+
+**Settings → AI.** One provider and model for each task.
+
+<img src="docs/screenshots/07-settings-ai.png" alt="AI settings" width="500">
 
 ## Privacy
 
@@ -107,6 +137,7 @@ OpenSeason/
 OpenSeasonTests/   Swift Testing tests
 design/            App icon source
 docs/PLAN.md       Design decisions and build history
+docs/screenshots/  README screenshots (fictional sample household)
 project.yml        XcodeGen project spec
 ```
 
