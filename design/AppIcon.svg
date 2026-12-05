@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#E9EEF4"/></linearGradient>
+    <filter id="s" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#0B2A47" flood-opacity="0.25"/></filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)" filter="url(#s)"/>
+  <!-- Ring centered at (500,530), r=245, open from -60° to -12° where the checkmark exits. -->
+  <path d="M 739.6 479.1 A 245 245 0 1 1 622.5 317.8" fill="none" stroke="#0E3558" stroke-width="112" stroke-linecap="butt"/>
+  <polyline points="380,545 478,640 748,330" fill="none" stroke="#1BA39C" stroke-width="88" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

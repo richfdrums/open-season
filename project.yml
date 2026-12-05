@@ -1,0 +1,53 @@
+name: OpenSeason
+options:
+  bundleIdPrefix: app.openseason
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    SWIFT_STRICT_CONCURRENCY: complete
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation
+    from: 0.9.21
+targets:
+  OpenSeason:
+    type: application
+    platform: macOS
+    sources: [OpenSeason]
+    dependencies:
+      - package: ZIPFoundation
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.openseason.OpenSeason
+        PRODUCT_NAME: OpenSeason
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: OpenSeason
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance
+        INFOPLIST_KEY_NSHumanReadableCopyright: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: NO
+  OpenSeasonTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [OpenSeasonTests]
+    dependencies:
+      - target: OpenSeason
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.openseason.OpenSeasonTests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  OpenSeason:
+    build:
+      targets:
+        OpenSeason: all
+        OpenSeasonTests: [test]
+    test:
+      targets: [OpenSeasonTests]
