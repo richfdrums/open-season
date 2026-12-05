@@ -89,7 +89,7 @@ extension CareService {
 
 extension CatalogPlan {
     /// The plan's terms for a household with this enrollment type, from OPM's benefit columns.
-    func terms(for enrollmentType: EnrollmentType) -> PlanTerms {
+    func fehbTerms(for enrollmentType: EnrollmentType) -> PlanTerms {
         let benefits = self.benefits
         return PlanTerms(
             premiumPerPeriod: rate(for: enrollmentType)?.employeePays,
@@ -110,15 +110,15 @@ extension CatalogPlan {
     }
 
     /// How the plan is identified in OPM's data, for AI prompts.
-    func identityLine(for enrollmentType: EnrollmentType) -> String {
+    func fehbIdentityLine(for enrollmentType: EnrollmentType) -> String {
         "Plan code: \(planCode); enrollment code: \(enrollmentCodes[enrollmentType] ?? "—"); brochure \(brochureNumber)"
     }
 
     /// Reference details for the report's sources list, e.g. "Brochure RI 71-005, enrollment code 112".
-    func sourceDetails(for enrollmentType: EnrollmentType) -> [String] {
+    func fehbSourceDetails(for enrollmentType: EnrollmentType) -> [String] {
         ["Brochure \(brochureNumber)", "enrollment code \(enrollmentCodes[enrollmentType] ?? "—")"]
     }
 
     /// e.g. "PPO · Traditional".
-    var kindDescription: String { "\(networkType) · \(optionType)" }
+    var fehbKindDescription: String { "\(networkType) · \(optionType)" }
 }

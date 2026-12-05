@@ -21,8 +21,12 @@ struct NewReportSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let catalog = store.catalog, let household = households.first {
+            if let household = households.first, let catalog = store.catalog(for: household.market) {
                 content(catalog: catalog, household: household)
+            } else if households.first?.market == .virginia {
+                ContentUnavailableView("No Plans Yet", systemImage: "list.bullet.rectangle",
+                                       description: Text("Get your plans from the marketplace in the Plan Catalog first."))
+                EditorButtons(canSave: false, saveTitle: "Create Report", onCancel: { dismiss() }, onSave: {})
             } else {
                 ProgressView("Loading plan catalog…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -43,7 +47,8 @@ struct NewReportSheet: View {
                         .foregroundStyle(baseline == nil ? .orange : .primary)
                 }
                 LabeledContent("Coverage") {
-                    Text("\(household.enrollmentType.displayName) · ZIP \(household.zipCode)")
+                    Text(catalog.marketplace.map { "\($0.request.householdDescription) · ZIP \($0.request.zipCode)" }
+                         ?? "\(household.enrollmentType.displayName) · ZIP \(household.zipCode)")
                 }
             }
             .formStyle(.grouped)
@@ -91,7 +96,9 @@ struct NewReportSheet: View {
     private func candidates(catalog: PlanCatalog, household: Household, baseline: CatalogPlan?) -> [Candidate] {
         let query = searchText.trimmingCharacters(in: .whitespaces).lowercased()
         let usage = household.usage
-        return catalog.plansAvailable(at: household.coverageLocation)
+        // Marketplace plans were quoted for the household's own location.
+        let available = catalog.marketplace == nil ? catalog.plansAvailable(at: household.coverageLocation) : catalog.plans
+        return available
             .filter { $0.key != baseline?.key }
             .filter { query.isEmpty || "\($0.displayName) \($0.planName)".lowercased().contains(query) }
             .map { Candidate(plan: $0, estimate: CostEngine.estimate(plan: $0, enrollmentType: household.enrollmentType, usage: usage)) }

@@ -31,6 +31,7 @@ enum LookupPlanner {
                 .filter { entry in !isAnswered(result?.medications.first { $0.medication.lowercased() == entry.name.lowercased() }) }
                 .map { MedicationQuery(name: $0.name, dosage: $0.dosage) }
             let doctors = (includeDoctors ? snapshot.doctors : [])
+                .filter { entry in snapshot.marketplaceStatus(of: entry, on: plan) == nil }
                 .filter { entry in !isAnswered(result?.doctors.first { $0.doctor.lowercased() == entry.name.lowercased() }) }
                 .map { DoctorQuery(name: $0.name, specialty: $0.specialty, practice: $0.practice, location: $0.location) }
             guard !medications.isEmpty || !doctors.isEmpty else { return nil }

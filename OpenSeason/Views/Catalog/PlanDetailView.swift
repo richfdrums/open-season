@@ -10,6 +10,14 @@ struct PlanDetailView: View {
     private var benefits: KeyBenefits { plan.benefits }
 
     var body: some View {
+        if let quote = plan.marketplace {
+            MarketplacePlanDetailView(plan: plan, quote: quote, household: household)
+        } else {
+            fehbForm
+        }
+    }
+
+    private var fehbForm: some View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 4) {

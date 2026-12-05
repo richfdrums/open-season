@@ -17,6 +17,8 @@ struct ReportSnapshot: Codable, Sendable {
         let practice: String
         let location: String
         let patients: [String]
+        /// The doctor's marketplace directory ID, when matched (Virginia). Nil in older reports.
+        var marketplaceProviderID: String? = nil
     }
 
     struct MedicationEntry: Codable, Sendable, Hashable {
@@ -52,6 +54,22 @@ struct ReportSnapshot: Codable, Sendable {
     var market: Market? = nil
 
     var resolvedMarket: Market { market ?? .fehb }
+
+    /// How the household is covered, for the report's details line: the FEHB enrollment type,
+    /// or the number of people on a marketplace plan.
+    var coverageDescription: String {
+        guard resolvedMarket == .virginia else { return enrollmentType.displayName }
+        let people = plans.compactMap { $0.marketplace?.householdSize }.first ?? family.count
+        return people == 1 ? "Individual plan (1 person)" : "Family plan (\(people) people)"
+    }
+
+    /// The marketplace's network status for a doctor on a plan, when the doctor was matched and the
+    /// marketplace gave an answer (in or out of network). Otherwise AI lookups and the family decide.
+    func marketplaceStatus(of doctor: DoctorEntry, on plan: CatalogPlan) -> MarketplaceQuote.ProviderStatus? {
+        guard let id = doctor.marketplaceProviderID, let status = plan.marketplace?.provider(id),
+              status.status != .unknown else { return nil }
+        return status
+    }
 
     func estimate(for plan: CatalogPlan) -> PlanCostEstimate? {
         estimates.first { $0.planKey == plan.key }
@@ -105,7 +123,8 @@ struct ReportInputs: Sendable, Hashable {
             },
             doctors: doctors.sorted { $0.name < $1.name }.map {
                 .init(name: $0.name, specialty: $0.specialty, practice: $0.practice,
-                      location: $0.location, patients: names($0.patients))
+                      location: $0.location, patients: names($0.patients),
+                      marketplaceProviderID: $0.marketplaceProviderID.nonEmpty)
             },
             medications: medications.sorted { $0.name < $1.name }.map {
                 .init(name: $0.name, dosage: $0.dosage, notes: $0.notes, takenBy: names($0.patients),

@@ -13,6 +13,7 @@ struct HouseholdOverviewView: View {
         Form {
             if let household = households.first {
                 Section("Coverage") {
+                    LabeledContent("Insurance program", value: household.market.displayName)
                     LabeledContent("ZIP code", value: household.zipCode)
                     LabeledContent(
                         "County",
@@ -20,10 +21,15 @@ struct HouseholdOverviewView: View {
                             ? "Not set"
                             : "\(household.countyName), \(household.stateCode)"
                     )
-                    LabeledContent("Enrollment type", value: household.enrollmentType.displayName)
+                    if household.market == .fehb {
+                        LabeledContent("Enrollment type", value: household.enrollmentType.displayName)
+                    } else {
+                        LabeledContent("Expected income", value: household.annualIncome > 0
+                                       ? Money.format(Decimal(household.annualIncome)) : "Not set")
+                    }
                     LabeledContent(
                         "Current plan",
-                        value: store.catalog?.plan(withKey: household.currentPlanKey)?.displayName
+                        value: store.catalog(for: household.market)?.plan(withKey: household.currentPlanKey)?.displayName
                             ?? household.currentPlanName
                     )
                 }

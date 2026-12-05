@@ -22,6 +22,9 @@ final class Household {
     var usageData: Data?
     /// `Market.rawValue`. Stores made before markets existed are FEHB.
     var marketRaw: String = Market.fehb.rawValue
+    /// Expected household income for the plan year, in dollars. Marketplace savings depend on it;
+    /// it is sent only to the marketplace, never to an AI model. 0 means not set.
+    var annualIncome: Int = 0
 
     init(
         zipCode: String,

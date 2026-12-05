@@ -361,7 +361,7 @@ enum LookupPrompts {
             "- Drug list / pharmacy: \(plan.formularyURL.webURL?.absoluteString ?? "not given")",
             "- Provider directory: \(plan.providerDirectoryURL.webURL?.absoluteString ?? "not given")",
             "- Summary of benefits: \(plan.sbcURL.webURL?.absoluteString ?? "not given")",
-            "- Plan website: \(plan.carrierURL.webURL?.absoluteString ?? "not given")",
+            "- \(plan.marketplace == nil ? "Plan website" : "Plan brochure"): \(plan.carrierURL.webURL?.absoluteString ?? "not given")",
         ]
         let tiers = plan.terms(for: job.enrollmentType).drugTiers
         if !tiers.isEmpty {

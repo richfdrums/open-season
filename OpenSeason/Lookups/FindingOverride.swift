@@ -77,7 +77,9 @@ struct ResolvedFindings: Sendable {
             return finding
         }
         let doctors = snapshot.doctors.map { entry -> DoctorFinding in
-            var finding = result?.doctors.first { $0.doctor.lowercased() == entry.name.lowercased() }
+            // The marketplace's own directory answer beats an AI finding; the family's answer beats both.
+            var finding = snapshot.marketplaceStatus(of: entry, on: plan).map { .marketplace(entry.name, status: $0, checkURL: checkURL) }
+                ?? result?.doctors.first { $0.doctor.lowercased() == entry.name.lowercased() }
                 ?? .notFound(entry.name, note: run == nil ? "Not checked yet." : "Not checked for this plan.", checkURL: checkURL)
             let exact = overrides.first { $0.matches(planKey: plan.key, kind: .doctor, itemName: entry.name) }
             if let override = exact ?? overrides.first(where: { $0.sharesNetwork(with: plan, snapshot: snapshot, itemName: entry.name) }) {

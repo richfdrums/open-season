@@ -1,0 +1,68 @@
+{
+ "success": true,
+ "status": "success",
+ "data": {
+  "totalHits": 2,
+  "providers": [
+   {
+    "providerId_placeholder": "aaaaaaaa-0000-4000-8000-000000000001",
+    "providerType": "doctor",
+    "prefix": "DR.",
+    "firstName": "JANE",
+    "middleName": "Q",
+    "lastName": "TESTDOCTOR",
+    "organizationName": null,
+    "address": [
+     {
+      "addLine1": "100 example st",
+      "addLine2": "ste 1",
+      "city": "vienna",
+      "zip": "22182",
+      "state": "VA",
+      "addressIdList": [
+       {
+        "networkStatus": null,
+        "addressId": "x1",
+        "phoneNumbers": [],
+        "speciality": [
+         "Family Medicine",
+         "Internal Medicine"
+        ]
+       }
+      ],
+      "proximity": 3.1
+     }
+    ]
+   },
+   {
+    "providerId_placeholder": "bbbbbbbb-0000-4000-8000-000000000002",
+    "providerType": "doctor",
+    "prefix": null,
+    "firstName": "JOHN",
+    "middleName": null,
+    "lastName": "TESTDOCTOR",
+    "organizationName": null,
+    "address": [
+     {
+      "addLine1": "300 sample rd",
+      "addLine2": "",
+      "city": "fairfax",
+      "zip": "22030",
+      "state": "VA",
+      "addressIdList": [
+       {
+        "networkStatus": null,
+        "addressId": "x3",
+        "phoneNumbers": [],
+        "speciality": [
+         "Pediatrics"
+        ]
+       }
+      ],
+      "proximity": 1.5
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -28,4 +28,6 @@ struct PlanTerms: Sendable, Hashable {
     var costShare: [CareService: String]
     /// Tiers that have a value, lowest first.
     var drugTiers: [DrugTier]
+    /// A separate prescription deductible, if the plan has one (not used in the cost math).
+    var prescriptionDeductible: String? = nil
 }

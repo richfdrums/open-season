@@ -137,7 +137,7 @@ extension ReportSnapshot {
         copy.family = family.map { Person(name: labels[$0.name] ?? "Family member", relationship: $0.relationship, age: $0.age) }
         copy.doctors = doctors.map {
             DoctorEntry(name: $0.name, specialty: $0.specialty, practice: $0.practice, location: $0.location,
-                        patients: relabel($0.patients))
+                        patients: relabel($0.patients), marketplaceProviderID: $0.marketplaceProviderID)
         }
         copy.medications = medications.map {
             MedicationEntry(name: $0.name, dosage: $0.dosage, notes: $0.notes, takenBy: relabel($0.takenBy),

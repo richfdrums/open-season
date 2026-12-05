@@ -128,6 +128,12 @@ enum CostEngine {
                     switch share {
                     case .copay(let amount):
                         pays += amount
+                    case .copayAfterDeductible(let amount):
+                        let fromDeductible = min(deductibleLeft, assumption.allowedCost)
+                        deductibleLeft -= fromDeductible
+                        pays += fromDeductible < assumption.allowedCost
+                            ? fromDeductible + min(amount, assumption.allowedCost - fromDeductible)
+                            : fromDeductible
                     case .nothing:
                         break
                     case .coinsurance(let rate):
@@ -226,6 +232,9 @@ enum CostEngine {
         switch CostShare(opmText: costText) {
         case .copay(let amount):
             return line(amount * Decimal(fills), "Tier \(tier) copay \(ReportComposer.money(amount)) × \(fills) fills")
+        case .copayAfterDeductible(let amount):
+            return line(amount * Decimal(fills),
+                        "Tier \(tier) copay \(ReportComposer.money(amount)) after the deductible × \(fills) fills (deductible not counted)")
         case .nothing:
             return line(0, "Tier \(tier): no cost")
         case .coinsurance(let rate):

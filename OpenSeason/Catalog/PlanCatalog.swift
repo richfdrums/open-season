@@ -12,6 +12,8 @@ struct PlanCatalog: Codable, Sendable {
     var source: CatalogSource
     /// Data problems found during import (rows that did not match).
     var warnings: [String]
+    /// For a marketplace catalog: the household it was quoted for and its savings.
+    var marketplace: MarketplaceCatalogInfo? = nil
 
     func plan(withKey key: String) -> CatalogPlan? {
         plans.first { $0.key == key }
@@ -23,6 +25,8 @@ struct CatalogSource: Codable, Sendable, Hashable {
     enum Origin: String, Codable, Sendable {
         case bundled
         case downloaded
+        /// Fetched from Virginia's Insurance Marketplace for one household.
+        case marketplace
     }
 
     var origin: Origin
@@ -30,6 +34,10 @@ struct CatalogSource: Codable, Sendable, Hashable {
     var importedAt: Date
 
     var citation: String {
+        if origin == .marketplace {
+            return "Source: Virginia's Insurance Marketplace (enroll.marketplace.virginia.gov), plans and prices "
+                + "quoted for this household on \(importedAt.formatted(date: .abbreviated, time: .shortened))."
+        }
         let files = fileNames.sorted().joined(separator: ", ")
         let how = origin == .bundled ? "bundled with the app" : "downloaded from OPM"
         return "Source: OPM FEHB Public Use Files (\(files)), \(how), imported \(importedAt.formatted(date: .abbreviated, time: .shortened))."
@@ -65,13 +73,27 @@ struct CatalogPlan: Codable, Sendable, Identifiable, Hashable {
     let inNetwork: [String: String]
     let outOfNetwork: [String: String]
     let serviceArea: [ServiceAreaRule]
+    /// Set for a Virginia marketplace plan: what it costs this household, and its doctors' network status.
+    var marketplace: MarketplaceQuote? = nil
 
-    var displayName: String { "\(carrierName) — \(optionName)" }
+    var displayName: String {
+        // Marketplace plan names usually include the brand ("Anthem HealthKeepers Silver …");
+        // some start with the metal level ("Bronze Classic 4700") and need the carrier in front.
+        if marketplace != nil {
+            let first = optionName.split(separator: " ").first.map { String($0).lowercased() } ?? ""
+            let generic = ["bronze", "silver", "gold", "platinum", "catastrophic", "expanded"].contains(first)
+            return generic ? "\(carrierName) — \(optionName)" : optionName
+        }
+        return "\(carrierName) — \(optionName)"
+    }
 
     /// Options described in the same brochure for the same service area (e.g. Compass Rose
     /// Standard and High) use the same provider network, so the family's doctor answers
     /// can be shared between them. Brochures that cover several regions are split by area.
     var networkGroup: String {
+        if let marketplace {
+            return "va|" + carrierName.normalizedKey + "|" + marketplace.networkName.normalizedKey
+        }
         let brochure = brochureNumber.trimmingCharacters(in: .whitespaces).uppercased()
         guard !brochure.isEmpty else { return key }
         let area = serviceArea.map { rule in

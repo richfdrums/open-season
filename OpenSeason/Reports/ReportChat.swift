@@ -23,7 +23,7 @@ struct ChatMessage: Codable, Sendable, Hashable, Identifiable {
 enum ReportChat {
     static func system(for market: Market) -> String { """
     You answer a family's questions about their \(market.adjective) health plan comparison report, which is \
-    included below. The family will choose a plan during Open Season.
+    included below. The family will choose a plan during \(market.enrollmentPeriodName).
 
     Rules:
     - Base answers on the report. Use its numbers and findings. Do not invent plan-specific facts (premiums, \

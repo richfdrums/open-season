@@ -9,8 +9,11 @@ enum ReportComposer {
         let lookups: LookupRun?
         let findings: [String: ResolvedFindings]
         let hasOverrides: Bool
+        /// True when some doctor's network status comes from the marketplace's directory.
+        var hasMarketplaceDoctors = false
 
         var checked: Bool { lookups != nil || hasOverrides }
+        var doctorsChecked: Bool { checked || hasMarketplaceDoctors }
 
         func findings(for plan: CatalogPlan) -> ResolvedFindings {
             findings[plan.key] ?? ResolvedFindings(medications: [], doctors: [])
@@ -31,7 +34,11 @@ enum ReportComposer {
                 medications: snapshot.medications, findings: findings[plan.key]?.medications ?? []
             )
         }
-        return Context(snapshot: snapshot, lookups: lookups, findings: findings, hasOverrides: !relevant.isEmpty)
+        let hasMarketplaceDoctors = snapshot.plans.contains { plan in
+            snapshot.doctors.contains { snapshot.marketplaceStatus(of: $0, on: plan) != nil }
+        }
+        return Context(snapshot: snapshot, lookups: lookups, findings: findings, hasOverrides: !relevant.isEmpty,
+                       hasMarketplaceDoctors: hasMarketplaceDoctors)
     }
 
     static func markdown(
@@ -82,7 +89,7 @@ enum ReportComposer {
         let location = snapshot.countyName.isEmpty
             ? "ZIP \(snapshot.zipCode)"
             : "ZIP \(snapshot.zipCode) (\(snapshot.countyName) County, \(snapshot.stateCode))"
-        out.append("**Plan year \(snapshot.planYear)** · \(location) · \(snapshot.enrollmentType.displayName) · "
+        out.append("**Plan year \(snapshot.planYear)** · \(location) · \(snapshot.coverageDescription) · "
             + "Created \(snapshot.createdAt.formatted(date: .abbreviated, time: .shortened))"
             + (snapshot.inputsUpdatedAt.map { " · Family details updated \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""))
         out.append(caveat(context))
@@ -117,6 +124,7 @@ enum ReportComposer {
 
     static func caveat(_ context: Context) -> String {
         let market = context.snapshot.resolvedMarket
+        if market == .virginia { return marketplaceCaveat(context) }
         guard let lookups = context.lookups else {
             return """
             > **About these numbers.** Premiums are exact (\(market.dataSource) data). Other costs are estimates from your usage \
@@ -131,6 +139,24 @@ enum ReportComposer {
         the quote; **likely** means indirect evidence; **unknown** means not found. Answers you set yourself say \
         **you confirmed**. Before you decide, confirm details in each plan's official \(market.planDocument).
         """
+    }
+
+    static func marketplaceCaveat(_ context: Context) -> String {
+        var text = "> **About these numbers.** Premiums come from Virginia's Insurance Marketplace for your household. "
+            + "Savings (the premium tax credit) are the marketplace's estimate from the income you entered; the final "
+            + "amount is settled when you file taxes. Other costs are estimates from your usage assumptions. "
+        if context.hasMarketplaceDoctors {
+            text += "Doctor network status marked **marketplace** comes from the marketplace's provider directory. "
+        }
+        if let lookups = context.lookups {
+            text += "Drug coverage\(context.hasMarketplaceDoctors ? " and other doctors" : " and doctor networks") were checked by AI "
+                + "(\(lookups.provider), \(lookups.startedAt.formatted(date: .abbreviated, time: .shortened))). Each finding says how "
+                + "sure it is: **verified** means an official plan document says so and the app checked the quote; **likely** "
+                + "means indirect evidence; **unknown** means not found. Answers you set yourself say **you confirmed**. "
+        } else {
+            text += "**Drug coverage is not checked yet**: use **Run AI Lookups**, or check the links below. "
+        }
+        return text + "Before you decide, confirm details in each plan's official summary of benefits and coverage."
     }
 
     static func bottomLine(_ snapshot: ReportSnapshot) -> String {
@@ -175,6 +201,10 @@ enum ReportComposer {
 
         var rows: [[String]] = []
         rows.append(["Type"] + snapshot.plans.map(\.kindDescription))
+        if snapshot.resolvedMarket == .virginia {
+            rows.append(["Full premium, monthly"] + snapshot.plans.map { $0.marketplace.map { money($0.monthlyPremiumBeforeSavings) } ?? "—" })
+            rows.append(["Savings, monthly"] + snapshot.plans.map { $0.marketplace.map { "−\(money($0.monthlySavings))" } ?? "—" })
+        }
         rows.append(["Your premium, \(snapshot.resolvedMarket.premiumPeriod)"] + snapshot.plans.map {
             snapshot.terms(for: $0).premiumPerPeriod.map(money) ?? "—"
         })
@@ -187,7 +217,7 @@ enum ReportComposer {
                 return unknown == 0 ? known : "\(known) + \(unknown) not estimated"
             })
         }
-        if context.checked, !snapshot.doctors.isEmpty {
+        if context.doctorsChecked, !snapshot.doctors.isEmpty {
             rows.append(["Doctors in network"] + snapshot.plans.map { plan in
                 let doctors = context.findings(for: plan).doctors
                 let yes = doctors.filter { $0.inNetwork == .yes }.count
@@ -273,7 +303,7 @@ enum ReportComposer {
                 + links(snapshot) { $0.providerDirectoryURL } label: { "Provider directory" }
         }
         let plans = snapshot.plans
-        if !context.checked {
+        if !context.doctorsChecked {
             return [
                 "Network status for each doctor is **not checked yet**. Use **Run AI Lookups**, or check each plan's provider directory:",
                 "",
@@ -301,7 +331,7 @@ enum ReportComposer {
                     name: finding.doctor, notes: [finding.details.nonEmpty],
                     sourceURL: finding.sourceURL, quote: finding.sourceQuote, validationNote: finding.validationNote,
                     userConfirmed: finding.userConfirmed == true, userNote: finding.userNote,
-                    sharedFrom: finding.sharedFrom
+                    sharedFrom: finding.sharedFrom, sharingPhrase: snapshot.resolvedMarket.networkSharingPhrase
                 ))
             }
         }
@@ -314,10 +344,19 @@ enum ReportComposer {
             ["Deductible"] + terms.map { $0.deductible ?? "—" },
             ["Out-of-pocket max"] + terms.map { $0.outOfPocketMax ?? "—" },
             ["Rx out-of-pocket max"] + terms.map { $0.prescriptionOutOfPocketMax ?? "—" },
-            ["Health account"] + snapshot.plans.map { plan in
+        ]
+        if terms.contains(where: { $0.prescriptionDeductible != nil }) {
+            rows.insert(["Rx deductible"] + terms.map { $0.prescriptionDeductible ?? "—" }, at: 1)
+        }
+        if snapshot.resolvedMarket == .virginia {
+            rows.append(["HSA-eligible"] + snapshot.plans.map { $0.marketplace?.hsaEligible == true ? "Yes" : "No" })
+        } else {
+            rows.append(["Health account"] + snapshot.plans.map { plan in
                 guard let estimate = snapshot.estimate(for: plan), let accountType = estimate.accountType else { return "None" }
                 return "\(accountType): \(money(estimate.accountContribution))"
-            },
+            })
+        }
+        rows += [
             ["Primary care"] + terms.map { $0.costShare[.primaryCare] ?? "—" },
             ["Specialist"] + terms.map { $0.costShare[.specialist] ?? "—" },
             ["Mental health visit"] + terms.map { $0.costShare[.mentalHealth] ?? "—" },
@@ -377,7 +416,15 @@ enum ReportComposer {
         - **Worst case** = premium + out-of-pocket maximum (+ the separate prescription maximum, if there is one) − HSA deposit.
         - Preventive care is free on every plan and is left out.
         """
+        .replacingOccurrences(
+            of: copayRule,
+            with: snapshot.resolvedMarket == .virginia ? copayRule + "\n" + marketplaceCopayRule : copayRule
+        )
     }
+
+    private static let copayRule = "- **Copays:** you pay the copay. The deductible does not apply."
+    private static let marketplaceCopayRule = "- **Copays after deductible:** you pay the full visit cost until the deductible "
+        + "is met, then the copay. Where a plan's first visits are free, every visit is counted at the later cost."
 
     static func lookupDetails(_ lookups: LookupRun, snapshot: ReportSnapshot) -> String {
         var lines = [
@@ -410,6 +457,7 @@ enum ReportComposer {
         for plan in snapshot.plans {
             var parts = plan.sourceDetails(for: snapshot.enrollmentType)
             if let url = plan.sbcURL.webURL { parts.append("[summary of benefits](\(url.absoluteString))") }
+            if plan.marketplace != nil, let url = plan.carrierURL.webURL { parts.append("[plan brochure](\(url.absoluteString))") }
             lines.append("- **\(plan.displayName):** " + parts.joined(separator: ", "))
         }
         for estimate in snapshot.estimates {
@@ -445,7 +493,9 @@ enum ReportComposer {
         case .no: parts.append("❌ Out of network")
         case .unknown: parts.append("❓ Unknown")
         }
-        parts.append(confidenceLabel(finding.confidence, userConfirmed: finding.userConfirmed == true))
+        parts.append(finding.fromMarketplace == true && finding.userConfirmed != true
+            ? "_marketplace_"
+            : confidenceLabel(finding.confidence, userConfirmed: finding.userConfirmed == true))
         var cell = parts.joined(separator: " · ")
         if finding.userConfirmed == true, let source = finding.sharedFrom {
             cell += "<br>from your answer for \(source) (same network)"
@@ -462,7 +512,8 @@ enum ReportComposer {
 
     static func findingDetail(
         name: String, notes: [String?], sourceURL: String?, quote: String?,
-        validationNote: String?, userConfirmed: Bool, userNote: String?, sharedFrom: String? = nil
+        validationNote: String?, userConfirmed: Bool, userNote: String?, sharedFrom: String? = nil,
+        sharingPhrase: String = Market.fehb.networkSharingPhrase
     ) -> String {
         var text = "**\(name)**"
         let details = notes.compactMap(\.self).filter { !$0.isEmpty }
@@ -476,7 +527,7 @@ enum ReportComposer {
         if let validationNote { text += " _(\(validationNote))_" }
         if userConfirmed {
             text += " **You confirmed this**"
-            if let sharedFrom { text += " for \(sharedFrom), which uses the same brochure, service area and network" }
+            if let sharedFrom { text += " for \(sharedFrom), which uses \(sharingPhrase)" }
             text += userNote.map { ": \($0)" } ?? "."
         }
         return text
