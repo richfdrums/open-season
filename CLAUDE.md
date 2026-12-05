@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-OpenSeason is a native macOS SwiftUI app that compares FEHB health plans for one household during Open Season. Read `README.md` for features and `docs/PLAN.md` for design decisions and build history.
+OpenSeason is a native macOS SwiftUI app that compares health plans for one household: FEHB plans during Open Season, or Virginia's Insurance Marketplace (ACA) plans during Open Enrollment. Read `README.md` for features and `docs/PLAN.md` for design decisions and build history.
 
 ## Commands
 
@@ -34,20 +34,30 @@ Swift 6 with complete strict concurrency, macOS 26+, and SwiftData. The only pac
 
 ### Markets
 
-A `Market` (`Markets/Market.swift`) is the insurance program a household shops in. Today there is only `.fehb`; Virginia's Insurance Marketplace is in progress on `feat/virginia-marketplace` (see `tools/vim-api.sh` for its guest API). A market supplies the plan data, the premium period and the wording that AI prompts and the report use ("OPM", "brochure", "biweekly").
-- Shared code reads a plan's prices and benefits through `PlanTerms` (`Markets/PlanTerms.swift`), never through a market's own format. FEHB builds it from OPM columns in `CatalogPlan.terms(for:)` (`Markets/FEHB/FEHB.swift`).
-- OPM-specific code (the import, `KeyBenefits`, enrollment types and rates) lives in `Markets/FEHB/`. The plan catalog views are still FEHB-only.
+A `Market` (`Markets/Market.swift`) is the insurance program a household shops in: `.fehb` or `.virginia` (Virginia's Insurance Marketplace). A market supplies the plan data, the premium period and the wording that AI prompts and the report use ("OPM" / "Virginia marketplace", "brochure" / "summary of benefits", "biweekly" / "monthly").
+- Shared code reads a plan's prices and benefits through `PlanTerms` (`Markets/PlanTerms.swift`), never through a market's own format. `CatalogPlan.terms(for:)` (`Markets/CatalogPlan+Market.swift`) dispatches: FEHB builds terms from OPM columns (`Markets/FEHB/FEHB.swift`), Virginia from the plan's `marketplace` quote (`Markets/Virginia/MarketplacePlan.swift`).
+- OPM-specific code (the import, `KeyBenefits`, enrollment types and rates) lives in `Markets/FEHB/`.
 - `Household.market` and `ReportSnapshot.market` default to FEHB, so stores and reports made before markets existed load unchanged.
+- **FEHB output must not change when you work on another market.** Put market-specific report rows and wording behind `snapshot.resolvedMarket`/`plan.marketplace` checks.
+
+#### Virginia's Insurance Marketplace (`Markets/Virginia/`)
+
+- `VirginiaMarketplaceClient` runs the site's guest shopping flow on one cookie session (CSRF token → `calculateSavings` → shopping ID → save preferences with the matched doctors → `getIndividualPlans`). It also looks up counties for a ZIP code and searches the provider directory. `tools/vim-api.sh` makes the same calls from the shell. When you (Claude) need to call the marketplace, use only that script; ad-hoc scripted calls are blocked.
+- A Virginia plan is a `CatalogPlan` with `marketplace: MarketplaceQuote` set: household-specific monthly premiums before and after savings, deductibles and limits, and each matched doctor's network status. Keys are `"va|<plan ID>"`, e.g. `"va|88380VA0990018-01"`. Benefit text (`"$30 Copay"`) is in `inNetwork`, keyed by the marketplace's names (`MarketplaceBenefit`).
+- `CatalogStore` keeps the last quote as the Virginia catalog (`virginia-marketplace.json`). `MarketplaceRequest.fingerprint` tells the catalog view when the household changed since the fetch.
+- Privacy: `MarketplaceRequest` sends no names; birth dates are July 1 of each birth year. Household income (`Household.annualIncome`) goes only to the marketplace, never into a report or prompt.
+- A doctor matched in Settings (`Doctor.marketplaceProviderID` / `marketplaceProviderData`) gets its network status from the marketplace (`DoctorFinding.fromMarketplace`). That answer beats an AI finding, the family's own answer beats both, and `LookupPlanner` skips those doctors. The marketplace's own drug check is unreliable, so drugs always use AI lookups.
+- Tests use trimmed real replies in `OpenSeasonTests/Fixtures/` (fictional household, made-up doctor). `LiveMarketplaceTests` calls the real site and is off by default.
 
 ### Data flow of a report
 
-1. **Catalog** (`Catalog/`, OPM import in `Markets/FEHB/`): the bundled OPM 2027 public use files (`Resources/OPM/2027`) are parsed into a `PlanCatalog`, which is cached as JSON in Application Support. Each `CatalogPlan` has:
-   - `key`: the plan code plus the option name, e.g. `"11|basic option"`. Overrides and lookups use this key.
+1. **Catalog** (`Catalog/`, OPM import in `Markets/FEHB/`): the bundled OPM 2027 public use files (`Resources/OPM/2027`) are parsed into a `PlanCatalog`, which is cached as JSON in Application Support. A Virginia household's catalog is its last marketplace quote instead (see Markets). `CatalogStore.catalog(for: market)` returns the right one. Each `CatalogPlan` has:
+   - `key`: the plan code plus the option name, e.g. `"11|basic option"` (Virginia: `"va|<plan ID>"`). Overrides and lookups use this key.
    - the plan's service area, benefits and rates
    - its brochure, formulary and provider directory URLs
-   - `networkGroup`: the brochure plus a hash of the service area. Options with the same group share a provider network.
+   - `networkGroup`: the brochure plus a hash of the service area (Virginia: carrier plus network name). Options with the same group share a provider network.
 2. **Snapshot** (`Reports/ReportSnapshot.swift`): when a report is created, the household, people, doctors, medications, usage assumptions and chosen plans are frozen into a `ReportSnapshot` and stored on `ComparisonReport`. Reports never read live settings. "Update from Settings" makes a new snapshot.
-3. **Costs** (`Costs/`): deterministic arithmetic with no AI. `CostEngine.estimate(planKey:terms:…)` computes premiums and out-of-pocket costs for each usage scenario from a plan's `PlanTerms`.
+3. **Costs** (`Costs/`): deterministic arithmetic with no AI. `CostEngine.estimate(planKey:terms:…)` computes premiums and out-of-pocket costs for each usage scenario from a plan's `PlanTerms`. `CostShare` parses both OPM wording ("$35 Copayment") and the marketplace's ("$50 Copay after deductible", "No Charge after deductible").
 4. **Lookups** (`Lookups/`):
    - `LookupPlanner` finds the work still pending (one job per plan, for its medications and doctors). This allows incremental "Look Up Missing Items" runs.
    - `LookupRunner` (`@MainActor`) runs `LookupAgent`: a tool-calling loop over `ToolBox` (`fetch_url`, `search_document`, MCP tools, `record_*_finding`). Its results are merged into `LookupRun`.
