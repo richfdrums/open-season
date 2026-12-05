@@ -50,17 +50,26 @@ struct ReportSnapshot: Codable, Sendable {
     let dataCitation: String
     /// When the family's inputs were last refreshed from Settings (nil: never).
     var inputsUpdatedAt: Date? = nil
-    /// Nil in reports saved before markets existed, which are all FEHB.
+    /// The program whose plans the report compares. Nil in reports saved before markets existed,
+    /// which are all FEHB. A marketplace report may use the family's current FEHB plan as its baseline.
     var market: Market? = nil
+    /// Whether marketplace premiums include the premium tax credit. Nil (older reports) means yes.
+    var includesTaxCredit: Bool? = nil
 
     var resolvedMarket: Market { market ?? .fehb }
+
+    var appliesTaxCredit: Bool { includesTaxCredit ?? true }
+
+    /// True when the plans come from more than one program (a marketplace report with an FEHB baseline).
+    var isCrossProgram: Bool { plans.contains { $0.market != resolvedMarket } }
 
     /// How the household is covered, for the report's details line: the FEHB enrollment type,
     /// or the number of people on a marketplace plan.
     var coverageDescription: String {
         guard resolvedMarket == .virginia else { return enrollmentType.displayName }
         let people = plans.compactMap { $0.marketplace?.householdSize }.first ?? family.count
-        return people == 1 ? "Individual plan (1 person)" : "Family plan (\(people) people)"
+        let coverage = people == 1 ? "Individual plan (1 person)" : "Family plan (\(people) people)"
+        return isCrossProgram ? "\(coverage) vs. FEHB \(enrollmentType.displayName)" : coverage
     }
 
     /// The marketplace's network status for a doctor on a plan, when the doctor was matched and the
@@ -77,7 +86,7 @@ struct ReportSnapshot: Codable, Sendable {
 
     /// The plan's terms for this report's household.
     func terms(for plan: CatalogPlan) -> PlanTerms {
-        plan.terms(for: enrollmentType)
+        plan.terms(for: enrollmentType, includeTaxCredit: appliesTaxCredit)
     }
 
     var inputs: ReportInputs {
@@ -93,7 +102,8 @@ struct ReportSnapshot: Codable, Sendable {
         copy.usage = inputs.usage
         copy.inputsUpdatedAt = updatedAt
         copy.estimates = plans.map {
-            CostEngine.estimate(plan: $0, enrollmentType: enrollmentType, usage: inputs.usage, medications: inputs.medications)
+            CostEngine.estimate(plan: $0, enrollmentType: enrollmentType, usage: inputs.usage, medications: inputs.medications,
+                                includeTaxCredit: appliesTaxCredit)
         }
         return copy
     }
@@ -170,9 +180,12 @@ extension ReportSnapshot {
         members: [FamilyMember],
         doctors: [Doctor],
         medications: [Medication],
+        market: Market = .fehb,
         baseline: CatalogPlan?,
         comparisons: [CatalogPlan],
         catalog: PlanCatalog,
+        baselineCitation: String? = nil,
+        includeTaxCredit: Bool = true,
         now: Date = .now
     ) -> ReportSnapshot {
         var plans = baseline.map { [$0] } ?? []
@@ -182,8 +195,11 @@ extension ReportSnapshot {
         let inputs = ReportInputs.current(household: household, members: members, doctors: doctors,
                                           medications: medications, now: now)
         let estimates = plans.map {
-            CostEngine.estimate(plan: $0, enrollmentType: household.enrollmentType, usage: inputs.usage)
+            CostEngine.estimate(plan: $0, enrollmentType: household.enrollmentType, usage: inputs.usage,
+                                includeTaxCredit: includeTaxCredit)
         }
+        // A baseline from another program (the current FEHB plan) cites its own data too.
+        let citations = [catalog.source.citation] + (baselineCitation.map { [$0] } ?? [])
         return ReportSnapshot(
             title: title,
             createdAt: now,
@@ -199,8 +215,9 @@ extension ReportSnapshot {
             plans: plans,
             baselinePlanKey: baseline?.key ?? "",
             estimates: estimates,
-            dataCitation: catalog.source.citation,
-            market: household.market
+            dataCitation: citations.joined(separator: "\n- "),
+            market: market,
+            includesTaxCredit: market == .virginia ? includeTaxCredit : nil
         )
     }
 }

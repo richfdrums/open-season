@@ -16,11 +16,14 @@ final class Household {
     /// County FIPS code, e.g. 51059 (Fairfax County). 0 means not set.
     var countyFIPS: Int = 0
     var countyName: String = ""
-    /// `CatalogPlan.key` of the current plan, e.g. "11|basic option". Empty until chosen.
+    /// `CatalogPlan.key` of the current FEHB plan, e.g. "11|basic option". Empty until chosen.
     var currentPlanKey: String = ""
+    /// `CatalogPlan.key` of the current Virginia marketplace plan, if the family has one. Usually empty.
+    var marketplaceCurrentPlanKey: String = ""
     /// JSON-encoded `UsageAssumptions`; nil means defaults.
     var usageData: Data?
-    /// `Market.rawValue`. Stores made before markets existed are FEHB.
+    /// `Market.rawValue` of the program last shown in the Plan Catalog or chosen for a new report.
+    /// Only a default for those views: each report records its own program.
     var marketRaw: String = Market.fehb.rawValue
     /// Expected household income for the plan year, in dollars. Marketplace savings depend on it;
     /// it is sent only to the marketplace, never to an AI model. 0 means not set.
@@ -57,9 +60,23 @@ final class Household {
         set { usageData = try? JSONEncoder().encode(newValue) }
     }
 
+    /// The current plan's key for one program.
+    func currentPlanKey(for market: Market) -> String {
+        switch market {
+        case .fehb: currentPlanKey
+        case .virginia: marketplaceCurrentPlanKey
+        }
+    }
+
+    /// Makes the plan the current plan for its own program.
     func setCurrentPlan(_ plan: CatalogPlan) {
-        currentPlanKey = plan.key
-        currentPlanName = plan.displayName
+        switch plan.market {
+        case .fehb:
+            currentPlanKey = plan.key
+            currentPlanName = plan.displayName
+        case .virginia:
+            marketplaceCurrentPlanKey = plan.key
+        }
     }
 }
 

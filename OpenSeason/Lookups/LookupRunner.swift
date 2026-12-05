@@ -130,7 +130,8 @@ final class LookupRunner {
                 zipCode: snapshot.zipCode,
                 stateCode: snapshot.stateCode,
                 enrollmentType: snapshot.enrollmentType,
-                market: snapshot.resolvedMarket
+                // A marketplace report's FEHB baseline is researched as an FEHB plan.
+                market: item.plan.market
             )
             let result = await agent.run(job) { [weak self] line in
                 await self?.append(line)

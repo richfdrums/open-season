@@ -77,9 +77,10 @@ enum CostEngine {
         enrollmentType: EnrollmentType,
         usage: UsageAssumptions,
         medications: [ReportSnapshot.MedicationEntry] = [],
-        findings: [MedicationFinding] = []
+        findings: [MedicationFinding] = [],
+        includeTaxCredit: Bool = true
     ) -> PlanCostEstimate {
-        estimate(planKey: plan.key, terms: plan.terms(for: enrollmentType), usage: usage,
+        estimate(planKey: plan.key, terms: plan.terms(for: enrollmentType, includeTaxCredit: includeTaxCredit), usage: usage,
                  medications: medications, findings: findings)
     }
 

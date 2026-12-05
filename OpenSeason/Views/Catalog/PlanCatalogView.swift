@@ -51,6 +51,13 @@ struct PlanCatalogView: View {
         }
         .navigationTitle("Plan Catalog")
         .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Picker("Program", selection: Binding(get: { market }, set: { household?.market = $0 })) {
+                    ForEach(Market.allCases) { Text($0.pickerLabel).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .help("Which program's plans to show")
+            }
             if market == .fehb {
                 ToolbarItem {
                     Toggle("All Plans", systemImage: "globe", isOn: $showAllPlans)
@@ -257,7 +264,7 @@ struct PlanCatalogView: View {
                 let terms = plan.terms(for: type)
                 return PlanRow(
                     plan: plan,
-                    isCurrent: plan.key == household.currentPlanKey,
+                    isCurrent: plan.key == household.currentPlanKey(for: plan.market),
                     // Marketplace plans were quoted for the household's own location.
                     isAvailable: isMarketplace || plan.isAvailable(at: location),
                     perPeriod: terms.premiumPerPeriod,

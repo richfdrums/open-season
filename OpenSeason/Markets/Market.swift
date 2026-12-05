@@ -1,6 +1,6 @@
 import Foundation
 
-/// The insurance program a household shops in. Each market supplies its own plan data,
+/// An insurance program a report compares plans from. Each market supplies its own plan data,
 /// premiums and wording; the rest of the app (lookups, findings, reports, chat) is shared.
 enum Market: String, Codable, Sendable, CaseIterable, Identifiable {
     /// Federal Employees Health Benefits, from OPM's public use files.
@@ -9,6 +9,14 @@ enum Market: String, Codable, Sendable, CaseIterable, Identifiable {
     case virginia
 
     var id: String { rawValue }
+
+    /// For pickers that switch between programs, e.g. "Virginia Marketplace".
+    var pickerLabel: String {
+        switch self {
+        case .fehb: "FEHB"
+        case .virginia: "Virginia Marketplace"
+        }
+    }
 
     var displayName: String {
         switch self {

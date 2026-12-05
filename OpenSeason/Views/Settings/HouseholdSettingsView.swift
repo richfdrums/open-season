@@ -17,32 +17,11 @@ private struct HouseholdForm: View {
     @Bindable var household: Household
     @Environment(CatalogStore.self) private var store
 
+    /// Virginia counties for the ZIP code, from the marketplace. The OPM list can miss some.
+    @State private var marketplaceCounties: [MarketplaceCounty] = []
+
     var body: some View {
         Form {
-            Section {
-                Picker("Insurance program", selection: $household.market) {
-                    ForEach(Market.allCases) { market in
-                        Text(market.displayName).tag(market)
-                    }
-                }
-            } footer: {
-                Text(household.market == .fehb
-                     ? "Plans and premiums come from OPM's FEHB data."
-                     : "Plans, premiums and savings come from Virginia's Insurance Marketplace (marketplace.virginia.gov).")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if household.market == .virginia {
-                MarketplaceHouseholdSections(household: household)
-            } else {
-                fehbSections
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    @ViewBuilder
-    private var fehbSections: some View {
             Section("Coverage") {
                 TextField("ZIP code", text: $household.zipCode)
                 if !ZIPCode.isValid(household.zipCode) {
@@ -56,6 +35,7 @@ private struct HouseholdForm: View {
                     }
                 }
             }
+            .task(id: household.zipCode) { await lookUpMarketplaceCounties() }
 
             if let catalog = store.catalog {
                 locationSection(catalog)
@@ -66,11 +46,15 @@ private struct HouseholdForm: View {
                     Text("Loading the plan catalog…").font(.caption).foregroundStyle(.secondary)
                 }
             }
+
+            MarketplaceHouseholdSection(household: household)
+        }
+        .formStyle(.grouped)
     }
 
     private func locationSection(_ catalog: PlanCatalog) -> some View {
         let states = Set(catalog.states + [household.stateCode]).filter { !$0.isEmpty }.sorted()
-        let counties = catalog.counties(in: household.stateCode)
+        let counties = countyOptions(catalog)
         return Section {
             Picker("State", selection: $household.stateCode) {
                 Text("Choose…").tag("")
@@ -98,6 +82,41 @@ private struct HouseholdForm: View {
         }
     }
 
+    /// OPM's counties for the state, plus the marketplace's counties for a Virginia ZIP code.
+    private func countyOptions(_ catalog: PlanCatalog) -> [CountyOption] {
+        var counties = catalog.counties(in: household.stateCode)
+        if household.stateCode == "VA" {
+            for county in marketplaceCounties where !counties.contains(where: { $0.fips == county.fips }) {
+                counties.append(CountyOption(fips: county.fips, name: county.name, state: "VA"))
+            }
+        }
+        // A county set from the marketplace earlier may not be in OPM's list.
+        if household.countyFIPS > 0, !household.countyName.isEmpty, !counties.contains(where: { $0.fips == household.countyFIPS }) {
+            counties.append(CountyOption(fips: household.countyFIPS, name: household.countyName, state: household.stateCode))
+        }
+        return counties.sorted { $0.name < $1.name }
+    }
+
+    /// Fills in a Virginia ZIP code's county when it isn't set yet (asking the marketplace only then).
+    /// Other states' ZIP codes are ignored.
+    private func lookUpMarketplaceCounties() async {
+        let zip = household.zipCode
+        guard ZIPCode.isValid(zip), household.countyFIPS == 0, ["", "VA"].contains(household.stateCode) else {
+            marketplaceCounties = []
+            return
+        }
+        guard let found = try? await store.marketplaceClient.counties(zip: zip), zip == household.zipCode else {
+            if !Task.isCancelled { marketplaceCounties = [] }
+            return
+        }
+        marketplaceCounties = found
+        if household.countyFIPS == 0, found.count == 1 {
+            household.stateCode = "VA"
+            household.countyFIPS = found[0].fips
+            household.countyName = found[0].name
+        }
+    }
+
     private func currentPlanSection(_ catalog: PlanCatalog) -> some View {
         let available = catalog.plansAvailable(at: household.coverageLocation)
         let current = catalog.plan(withKey: household.currentPlanKey)
@@ -116,7 +135,7 @@ private struct HouseholdForm: View {
                 if let plan = catalog.plan(withKey: key) { household.setCurrentPlan(plan) }
             }
         } header: {
-            Text("Current plan (the baseline for comparisons)")
+            Text("Current FEHB plan (the baseline for comparisons)")
         } footer: {
             Text("\(available.count) plans are offered where you live.")
                 .font(.caption)
@@ -125,106 +144,41 @@ private struct HouseholdForm: View {
     }
 }
 
-/// Household settings for Virginia's Insurance Marketplace: where the family lives, its income,
-/// and its current plan.
-private struct MarketplaceHouseholdSections: View {
+/// Details only marketplace reports need: income, and the current marketplace plan if there is one.
+private struct MarketplaceHouseholdSection: View {
     @Bindable var household: Household
     @Environment(CatalogStore.self) private var store
 
-    @State private var counties: [MarketplaceCounty] = []
-    @State private var countyMessage: String?
-
     var body: some View {
         Section {
-            TextField("ZIP code", text: $household.zipCode)
-            if !ZIPCode.isValid(household.zipCode) {
-                Text("Enter a 5-digit ZIP code.")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-            Picker("County", selection: $household.countyFIPS) {
-                Text("Choose…").tag(0)
-                ForEach(countyOptions) { county in
-                    Text(county.name).tag(county.fips)
-                }
-            }
-            .onChange(of: household.countyFIPS) { _, fips in
-                household.stateCode = "VA"
-                household.countyName = countyOptions.first { $0.fips == fips }?.name ?? ""
-            }
-            if let countyMessage {
-                Text(countyMessage).font(.caption).foregroundStyle(.secondary)
-            }
             TextField("Expected household income", value: $household.annualIncome,
                       format: .currency(code: "USD").precision(.fractionLength(0)))
-        } header: {
-            Text("Coverage")
-        } footer: {
-            Text("Income is your best estimate of the household's modified adjusted gross income for \(String(VirginiaMarketplace.coverageYear)). "
-                 + "Savings depend on it. To get plans, the app sends the marketplace your ZIP code, county, income, each "
-                 + "person's relationship and birth year, and the doctors you matched in Settings → Doctors. No names, and "
-                 + "income never goes to an AI model.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .task(id: household.zipCode) { await lookUpCounties() }
-
-        Section {
             if let catalog = store.marketplaceCatalog {
-                Picker("Current plan", selection: $household.currentPlanKey) {
+                Picker("Current marketplace plan", selection: $household.marketplaceCurrentPlanKey) {
                     Text("None").tag("")
                     ForEach(catalog.plans) { plan in
                         Text(plan.displayName).tag(plan.key)
                     }
-                    if !household.currentPlanKey.isEmpty, catalog.plan(withKey: household.currentPlanKey) == nil {
-                        Text(household.currentPlanName.isEmpty ? "Not in the latest plans" : household.currentPlanName)
-                            .tag(household.currentPlanKey)
+                    if !household.marketplaceCurrentPlanKey.isEmpty,
+                       catalog.plan(withKey: household.marketplaceCurrentPlanKey) == nil {
+                        Text("Not in the latest plans").tag(household.marketplaceCurrentPlanKey)
                     }
                 }
-                .onChange(of: household.currentPlanKey) { _, key in
-                    if let plan = catalog.plan(withKey: key) { household.setCurrentPlan(plan) }
-                }
-            } else {
-                Text("Get plans in the Plan Catalog first, then choose your current plan here.")
+            }
+            if household.stateCode != "VA" || household.countyFIPS == 0 {
+                Text("Marketplace plans need a Virginia ZIP code and county (above).")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
         } header: {
-            Text("Current plan (the baseline for comparisons)")
+            Text("Virginia's Insurance Marketplace (optional)")
         } footer: {
-            Text("Choose None if you're new to the marketplace: reports then compare the plans you pick.")
+            Text("Only needed for marketplace reports. Income is your best estimate of the household's modified adjusted "
+                 + "gross income for \(String(VirginiaMarketplace.coverageYear)); savings depend on it. To get plans, the app "
+                 + "sends the marketplace your ZIP code, county, income, each person's relationship and birth year, and the "
+                 + "doctors you matched in Settings → Doctors. No names, and income never goes to an AI model.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-        }
-    }
-
-    /// The marketplace's counties for the ZIP code, plus the saved county while they load.
-    private var countyOptions: [MarketplaceCounty] {
-        guard household.countyFIPS > 0, !counties.contains(where: { $0.fips == household.countyFIPS }) else { return counties }
-        return counties + [MarketplaceCounty(fips: household.countyFIPS, name: household.countyName.isEmpty ? "County \(household.countyFIPS)" : household.countyName)]
-    }
-
-    private func lookUpCounties() async {
-        let zip = household.zipCode
-        guard ZIPCode.isValid(zip) else {
-            counties = []
-            countyMessage = nil
-            return
-        }
-        countyMessage = "Looking up counties for \(zip)…"
-        do {
-            let found = try await store.marketplaceClient.counties(zip: zip)
-            guard zip == household.zipCode else { return }
-            counties = found
-            countyMessage = nil
-            if !found.contains(where: { $0.fips == household.countyFIPS }) {
-                household.countyFIPS = found.count == 1 ? found[0].fips : 0
-                household.countyName = found.count == 1 ? found[0].name : ""
-                household.stateCode = "VA"
-            }
-        } catch {
-            guard !Task.isCancelled else { return }
-            counties = []
-            countyMessage = error.localizedDescription
         }
     }
 }

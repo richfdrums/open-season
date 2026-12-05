@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 @testable import OpenSeason
 
@@ -341,5 +342,100 @@ struct VirginiaReportTests {
         #expect(LookupPrompts.system(for: .virginia).contains("You research Virginia's Insurance Marketplace"))
         #expect(ReportChat.system(for: .virginia).contains("choose a plan during Open Enrollment"))
         #expect(ReportChat.system(for: .fehb).contains("choose a plan during Open Season"))
+    }
+}
+
+struct CrossProgramReportTests {
+    /// A marketplace report that compares against the family's current FEHB plan, without the tax credit.
+    private func crossProgramSnapshot(taxCredit: Bool) throws -> ReportSnapshot {
+        var snapshot = try virginiaSnapshot()
+        let fehb = makePlan(key: "11|basic option", carrier: "Blue Cross", option: "Basic Option", biweekly: 100,
+                            benefits: ["Type of account": "Not Applicable"])
+        let plans = [fehb] + snapshot.plans
+        snapshot = ReportSnapshot(
+            title: snapshot.title, createdAt: snapshot.createdAt, planYear: 2027, zipCode: "22102", stateCode: "VA",
+            countyName: "Fairfax", enrollmentType: .selfAndFamily, family: snapshot.family, doctors: snapshot.doctors,
+            medications: snapshot.medications, usage: snapshot.usage, plans: plans, baselinePlanKey: fehb.key,
+            estimates: [], dataCitation: "Marketplace source\n- OPM source", market: .virginia, includesTaxCredit: taxCredit
+        )
+        snapshot.estimates = plans.map {
+            CostEngine.estimate(plan: $0, enrollmentType: .selfAndFamily, usage: snapshot.usage, includeTaxCredit: taxCredit)
+        }
+        return snapshot
+    }
+
+    @Test func comparesMarketplacePlansWithTheCurrentFEHBPlan() throws {
+        let snapshot = try crossProgramSnapshot(taxCredit: false)
+        #expect(snapshot.isCrossProgram)
+        #expect(snapshot.coverageDescription == "Family plan (3 people) vs. FEHB Self and Family")
+        #expect(snapshot.estimate(for: snapshot.plans[1])?.annualPremium == Decimal(string: "14532.6"), "full price × 12")
+        #expect(snapshot.estimate(for: snapshot.plans[0])?.annualPremium == 2_600, "FEHB: 26 biweekly payments")
+
+        let markdown = ReportComposer.markdown(for: snapshot)
+        for text in ["| Your premium, per payment | $100 biweekly | $1,211 monthly | $1,622 monthly |",
+                     "| Savings, monthly | — | Not applied | Not applied |",
+                     "| Full premium, monthly | — | $1,211 |",
+                     "Your current FEHB plan is shown for comparison", "**full price**",
+                     "| Health account | None | — | — |", "| HSA-eligible | — | Yes | No |",
+                     "- Marketplace source\n- OPM source", "Basic Option ★ current"] {
+            #expect(markdown.contains(text), "missing: \(text)")
+        }
+        #expect(!markdown.contains("Your premium, monthly"))
+    }
+
+    @Test func taxCreditCanBeIncluded() throws {
+        let snapshot = try crossProgramSnapshot(taxCredit: true)
+        #expect(snapshot.estimate(for: snapshot.plans[1])?.annualPremium == Decimal(string: "5556.6"))
+        let markdown = ReportComposer.markdown(for: snapshot)
+        #expect(markdown.contains("| Savings, monthly | — | −$748 | −$748 |"))
+        #expect(markdown.contains("the final amount is settled when you file taxes"))
+    }
+
+    @Test @MainActor func makeRecordsTheProgramAndTaxCredit() throws {
+        let household = Household(zipCode: "22102", enrollmentType: .selfAndFamily, currentPlanName: "")
+        household.stateCode = "VA"
+        let plans = try samplePlans()
+        let catalog = PlanCatalog(planYear: 2027, plans: plans,
+                                  source: CatalogSource(origin: .marketplace, fileNames: [], importedAt: quotedAt), warnings: [])
+        let fehb = makePlan(biweekly: 100)
+        let snapshot = ReportSnapshot.make(
+            title: "t", household: household, members: [FamilyMember(name: "Dana", relationship: .planHolder, birthYear: 1981, sortOrder: 0)],
+            doctors: [], medications: [], market: .virginia, baseline: fehb, comparisons: [plans[0]], catalog: catalog,
+            baselineCitation: "OPM source", includeTaxCredit: false, now: quotedAt
+        )
+        #expect(snapshot.resolvedMarket == .virginia)
+        #expect(snapshot.includesTaxCredit == false)
+        #expect(snapshot.plans.map(\.key) == [fehb.key, plans[0].key])
+        #expect(snapshot.baselinePlanKey == fehb.key)
+        #expect(snapshot.dataCitation.hasSuffix("\n- OPM source"))
+        #expect(snapshot.estimate(for: plans[0])?.annualPremium == Decimal(string: "14532.6"))
+
+        let fehbOnly = ReportSnapshot.make(title: "t", household: household, members: [], doctors: [], medications: [],
+                                           baseline: fehb, comparisons: [], catalog: catalog, now: quotedAt)
+        #expect(fehbOnly.resolvedMarket == .fehb)
+        #expect(fehbOnly.includesTaxCredit == nil, "FEHB reports don't record a tax-credit choice")
+    }
+
+    @Test @MainActor func eachProgramKeepsItsOwnCurrentPlan() throws {
+        let household = Household(zipCode: "22102", enrollmentType: .selfAndFamily, currentPlanName: "")
+        let fehb = makePlan(key: "11|basic option", option: "Basic Option")
+        let marketplace = try samplePlans()[0]
+        household.setCurrentPlan(fehb)
+        household.setCurrentPlan(marketplace)
+        #expect(household.currentPlanKey(for: .fehb) == "11|basic option")
+        #expect(household.currentPlanKey(for: .virginia) == "va|88380VA0990018-01")
+        #expect(household.currentPlanName == fehb.displayName)
+    }
+
+    @Test @MainActor func upgradeMovesAMarketplaceCurrentPlan() throws {
+        let container = try AppStore.makeContainer(inMemory: true)
+        let context = container.mainContext
+        try DefaultDataSeeder.seedIfNeeded(in: context)
+        let household = try #require(try context.fetch(FetchDescriptor<Household>()).first)
+        household.currentPlanKey = "va|88380VA0990018-01"
+        household.seedVersion = 5
+        try DefaultDataSeeder.seedIfNeeded(in: context)
+        #expect(household.currentPlanKey.isEmpty)
+        #expect(household.marketplaceCurrentPlanKey == "va|88380VA0990018-01")
     }
 }

@@ -116,7 +116,8 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
    - Data source: the marketplace's guest shopping flow returns every plan for a household (per-person premiums, savings, plan costs, document links) and each named doctor's network status per plan. Its drug check is unreliable, so drugs use AI lookups. Helper: `tools/vim-api.sh`.
    - Market split: `Market` + `PlanTerms`; FEHB code in `Markets/FEHB/`. FEHB reports and prompts are unchanged (checked byte for byte against `main`).
    - Plan import: `VirginiaMarketplaceClient` runs the guest flow from the app; plans become `CatalogPlan`s with a `MarketplaceQuote` (monthly premiums before and after savings, per-person premiums, deductibles, limits). Cached per household, with a fingerprint that flags stale quotes.
-   - Settings: insurance program picker; ZIP → county from the marketplace; expected income. Doctors can be matched once to the marketplace's provider directory.
+   - Program per report, not per household: New Report and the Plan Catalog switch between FEHB and Virginia Marketplace. A marketplace report can compare against the current FEHB plan ("what if we left federal service"), with the premium tax credit off by default then (people offered FEHB generally can't get it).
+   - Settings: a current plan per program; ZIP → county from the marketplace; expected income. Doctors can be matched once to the marketplace's provider directory.
    - Plan Catalog and plan details for Virginia; reports show full premium, savings and premium after savings (monthly), the separate drug deductible, HSA eligibility, and marketplace doctor answers (labelled "marketplace"; the family's answers still win).
    - Cost engine reads the marketplace's wording ("$50 Copay after deductible", "No Charge after deductible", "First 3 visits at no charge, then …").
 

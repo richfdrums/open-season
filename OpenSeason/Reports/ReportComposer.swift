@@ -31,7 +31,8 @@ enum ReportComposer {
         snapshot.estimates = snapshot.plans.map { plan in
             CostEngine.estimate(
                 plan: plan, enrollmentType: snapshot.enrollmentType, usage: snapshot.usage,
-                medications: snapshot.medications, findings: findings[plan.key]?.medications ?? []
+                medications: snapshot.medications, findings: findings[plan.key]?.medications ?? [],
+                includeTaxCredit: snapshot.appliesTaxCredit
             )
         }
         let hasMarketplaceDoctors = snapshot.plans.contains { plan in
@@ -142,9 +143,19 @@ enum ReportComposer {
     }
 
     static func marketplaceCaveat(_ context: Context) -> String {
+        let snapshot = context.snapshot
         var text = "> **About these numbers.** Premiums come from Virginia's Insurance Marketplace for your household. "
-            + "Savings (the premium tax credit) are the marketplace's estimate from the income you entered; the final "
-            + "amount is settled when you file taxes. Other costs are estimates from your usage assumptions. "
+        if snapshot.isCrossProgram {
+            text += "Your current FEHB plan is shown for comparison, with your share of its premium (OPM data). "
+        }
+        if snapshot.appliesTaxCredit {
+            text += "Savings (the premium tax credit) are the marketplace's estimate from the income you entered; the final "
+                + "amount is settled when you file taxes. "
+        } else {
+            text += "Marketplace premiums are **full price**: the premium tax credit is not applied, because people who are "
+                + "offered affordable job-based coverage such as FEHB generally can't get it. "
+        }
+        text += "Other costs are estimates from your usage assumptions. "
         if context.hasMarketplaceDoctors {
             text += "Doctor network status marked **marketplace** comes from the marketplace's provider directory. "
         }
@@ -203,11 +214,21 @@ enum ReportComposer {
         rows.append(["Type"] + snapshot.plans.map(\.kindDescription))
         if snapshot.resolvedMarket == .virginia {
             rows.append(["Full premium, monthly"] + snapshot.plans.map { $0.marketplace.map { money($0.monthlyPremiumBeforeSavings) } ?? "—" })
-            rows.append(["Savings, monthly"] + snapshot.plans.map { $0.marketplace.map { "−\(money($0.monthlySavings))" } ?? "—" })
+            rows.append(["Savings, monthly"] + snapshot.plans.map { plan in
+                guard let quote = plan.marketplace else { return "—" }
+                return snapshot.appliesTaxCredit ? "−\(money(quote.monthlySavings))" : "Not applied"
+            })
         }
-        rows.append(["Your premium, \(snapshot.resolvedMarket.premiumPeriod)"] + snapshot.plans.map {
-            snapshot.terms(for: $0).premiumPerPeriod.map(money) ?? "—"
-        })
+        if snapshot.isCrossProgram {
+            // Each program bills on its own schedule, so each cell says which.
+            rows.append(["Your premium, per payment"] + snapshot.plans.map { plan in
+                snapshot.terms(for: plan).premiumPerPeriod.map { "\(money($0)) \(plan.market.premiumPeriod)" } ?? "—"
+            })
+        } else {
+            rows.append(["Your premium, \(snapshot.resolvedMarket.premiumPeriod)"] + snapshot.plans.map {
+                snapshot.terms(for: $0).premiumPerPeriod.map(money) ?? "—"
+            })
+        }
         rows.append(["Your premium, year"] + estimates.map { $0?.annualPremium.map(money) ?? "—" })
         if !snapshot.medications.isEmpty {
             rows.append(["Drug costs, year"] + estimates.map { estimate in
@@ -331,7 +352,7 @@ enum ReportComposer {
                     name: finding.doctor, notes: [finding.details.nonEmpty],
                     sourceURL: finding.sourceURL, quote: finding.sourceQuote, validationNote: finding.validationNote,
                     userConfirmed: finding.userConfirmed == true, userNote: finding.userNote,
-                    sharedFrom: finding.sharedFrom, sharingPhrase: snapshot.resolvedMarket.networkSharingPhrase
+                    sharedFrom: finding.sharedFrom, sharingPhrase: plan.market.networkSharingPhrase
                 ))
             }
         }
@@ -348,12 +369,16 @@ enum ReportComposer {
         if terms.contains(where: { $0.prescriptionDeductible != nil }) {
             rows.insert(["Rx deductible"] + terms.map { $0.prescriptionDeductible ?? "—" }, at: 1)
         }
-        if snapshot.resolvedMarket == .virginia {
-            rows.append(["HSA-eligible"] + snapshot.plans.map { $0.marketplace?.hsaEligible == true ? "Yes" : "No" })
-        } else {
+        if snapshot.plans.contains(where: { $0.market == .fehb }) {
             rows.append(["Health account"] + snapshot.plans.map { plan in
+                guard plan.market == .fehb else { return "—" }
                 guard let estimate = snapshot.estimate(for: plan), let accountType = estimate.accountType else { return "None" }
                 return "\(accountType): \(money(estimate.accountContribution))"
+            })
+        }
+        if snapshot.plans.contains(where: { $0.market == .virginia }) {
+            rows.append(["HSA-eligible"] + snapshot.plans.map { plan in
+                plan.marketplace.map { $0.hsaEligible ? "Yes" : "No" } ?? "—"
             })
         }
         rows += [

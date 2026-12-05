@@ -6,9 +6,10 @@ extension CatalogPlan {
     var market: Market { marketplace == nil ? .fehb : .virginia }
 
     /// The plan's terms for this household. FEHB terms depend on the enrollment type; a marketplace
-    /// quote is already for the household, so the enrollment type is ignored.
-    func terms(for enrollmentType: EnrollmentType) -> PlanTerms {
-        if let marketplace { return marketplaceTerms(marketplace) }
+    /// quote is already for the household, so the enrollment type is ignored. With `includeTaxCredit`
+    /// off, a marketplace plan is priced at its full premium (no premium tax credit).
+    func terms(for enrollmentType: EnrollmentType, includeTaxCredit: Bool = true) -> PlanTerms {
+        if let marketplace { return marketplaceTerms(marketplace, includeTaxCredit: includeTaxCredit) }
         return fehbTerms(for: enrollmentType)
     }
 

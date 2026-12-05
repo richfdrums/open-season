@@ -22,10 +22,10 @@ struct MarketplacePlanDetailView: View {
                             .help("The marketplace's overall quality rating, out of 5")
                     }
                 }
-                if plan.key == household.currentPlanKey {
+                if plan.key == household.marketplaceCurrentPlanKey {
                     Label("Your current plan", systemImage: "star.fill").foregroundStyle(.yellow)
                 } else {
-                    Button("Make This My Current Plan") { household.setCurrentPlan(plan) }
+                    Button("Make This My Current Marketplace Plan") { household.setCurrentPlan(plan) }
                 }
             }
 

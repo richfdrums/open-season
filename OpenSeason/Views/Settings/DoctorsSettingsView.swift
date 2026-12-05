@@ -16,7 +16,7 @@ struct DoctorsSettingsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(doctor.name).fontWeight(.medium)
                 Text([doctor.specialty, PeopleList.names(doctor.patients),
-                      households.first?.market == .virginia && !doctor.marketplaceProviderID.isEmpty ? "matched in marketplace" : ""]
+                      !doctor.marketplaceProviderID.isEmpty ? "matched in marketplace" : ""]
                     .filter { !$0.isEmpty }
                     .joined(separator: " · "))
                     .font(.caption)
@@ -52,7 +52,8 @@ private struct DoctorEditor: View {
     @State private var match = MarketplaceMatch.unchanged
     @State private var isSearchingMarketplace = false
 
-    private var usesMarketplace: Bool { households.first?.market == .virginia }
+    /// The marketplace's directory covers Virginia, so the match section shows for a Virginia household.
+    private var usesMarketplace: Bool { households.first?.stateCode == "VA" }
 
     private var matchSummary: String? {
         switch match {

@@ -34,10 +34,13 @@ Swift 6 with complete strict concurrency, macOS 26+, and SwiftData. The only pac
 
 ### Markets
 
-A `Market` (`Markets/Market.swift`) is the insurance program a household shops in: `.fehb` or `.virginia` (Virginia's Insurance Marketplace). A market supplies the plan data, the premium period and the wording that AI prompts and the report use ("OPM" / "Virginia marketplace", "brochure" / "summary of benefits", "biweekly" / "monthly").
+A `Market` (`Markets/Market.swift`) is an insurance program a report compares plans from: `.fehb` or `.virginia` (Virginia's Insurance Marketplace). A market supplies the plan data, the premium period and the wording that AI prompts and the report use ("OPM" / "Virginia marketplace", "brochure" / "summary of benefits", "biweekly" / "monthly").
 - Shared code reads a plan's prices and benefits through `PlanTerms` (`Markets/PlanTerms.swift`), never through a market's own format. `CatalogPlan.terms(for:)` (`Markets/CatalogPlan+Market.swift`) dispatches: FEHB builds terms from OPM columns (`Markets/FEHB/FEHB.swift`), Virginia from the plan's `marketplace` quote (`Markets/Virginia/MarketplacePlan.swift`).
 - OPM-specific code (the import, `KeyBenefits`, enrollment types and rates) lives in `Markets/FEHB/`.
-- `Household.market` and `ReportSnapshot.market` default to FEHB, so stores and reports made before markets existed load unchanged.
+- The program is chosen **per report**, not per household. `ReportSnapshot.market` is the report's program (nil in old reports means FEHB). `Household.market` only remembers which program the Plan Catalog and New Report last showed.
+- The household keeps a current plan per program: `currentPlanKey` (FEHB) and `marketplaceCurrentPlanKey`; `setCurrentPlan` picks the field from `plan.market`.
+- A marketplace report may use the current FEHB plan as its baseline (`snapshot.isCrossProgram`). Then rows that depend on the program say so per plan (premium per payment, "Health account" vs. "HSA-eligible"), and each plan's lookups use its own program (`LookupJob.market = plan.market`).
+- `ReportSnapshot.includesTaxCredit` (nil means yes) prices marketplace plans with or without the premium tax credit. Always get a report's plan terms through `snapshot.terms(for:)`, and pass `includeTaxCredit: snapshot.appliesTaxCredit` to `CostEngine.estimate(plan:…)`.
 - **FEHB output must not change when you work on another market.** Put market-specific report rows and wording behind `snapshot.resolvedMarket`/`plan.marketplace` checks.
 
 #### Virginia's Insurance Marketplace (`Markets/Virginia/`)

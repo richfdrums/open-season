@@ -43,7 +43,7 @@ enum DefaultHousehold {
 /// existing stores get new defaults, and user edits and deletions stay as they are.
 @MainActor
 enum DefaultDataSeeder {
-    static let currentVersion = 5
+    static let currentVersion = 6
 
     /// Plan name written by seed version 1, before the plan option was known.
     static let versionOneCurrentPlanName = "BCBS FEP Blue"
@@ -91,6 +91,16 @@ enum DefaultDataSeeder {
 
         if household.seedVersion < 5 {
             try replaceLegacyProviders(in: context)
+            changed = true
+        }
+
+        if household.seedVersion < 6 {
+            // Briefly, a Virginia plan could be saved as the (FEHB) current plan. Move it to its own field.
+            if household.currentPlanKey.hasPrefix("va|") {
+                household.marketplaceCurrentPlanKey = household.currentPlanKey
+                household.currentPlanKey = ""
+                household.currentPlanName = ""
+            }
             changed = true
         }
 

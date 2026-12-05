@@ -97,15 +97,16 @@ enum MarketplaceBenefit {
 
 extension CatalogPlan {
     /// The plan's terms from the marketplace's quote. Prices are already for this household.
-    func marketplaceTerms(_ quote: MarketplaceQuote) -> PlanTerms {
+    func marketplaceTerms(_ quote: MarketplaceQuote, includeTaxCredit: Bool = true) -> PlanTerms {
         let benefits = KeyBenefits(values: inNetwork)
         func usable(_ text: String?) -> String? {
             guard let text, !["not applicable", "not covered"].contains(text.lowercased()) else { return nil }
             return text
         }
+        let monthly = includeTaxCredit ? quote.monthlyPremium : quote.monthlyPremiumBeforeSavings
         return PlanTerms(
-            premiumPerPeriod: quote.monthlyPremium,
-            annualPremium: quote.monthlyPremium * 12,
+            premiumPerPeriod: monthly,
+            annualPremium: monthly * 12,
             missingPremiumNote: "No premium from the marketplace for this household.",
             deductible: quote.deductible,
             outOfPocketMax: quote.outOfPocketMax,
