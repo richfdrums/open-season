@@ -85,6 +85,15 @@ You can also add web search tools in **Settings → Search**, as MCP servers tha
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 - An API key for OpenRouter, or another supported provider
 
+## Installing
+
+```sh
+brew install xcodegen
+./install.sh
+```
+
+The script builds the app and copies it to `/Applications` (or `~/Applications` if `/Applications` isn't writable). To update, pull the latest changes and run it again. Your household, reports and settings are kept: they're stored in `~/Library/Application Support/OpenSeason`, not in the app.
+
 ## Building
 
 The Xcode project is generated from `project.yml` and is not checked in.
