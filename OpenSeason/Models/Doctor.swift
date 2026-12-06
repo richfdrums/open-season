@@ -11,6 +11,12 @@ final class Doctor {
     var location: String
     var notes: String
     var createdAt: Date
+    /// The doctor's record in Virginia's Insurance Marketplace directory, chosen by the family.
+    /// Sent back when fetching plans, so each plan reports this doctor's network status. Empty if not matched.
+    var marketplaceProviderID: String = ""
+    var marketplaceProviderData: Data?
+    /// e.g. "Dr. Jane A Smith · Family Medicine · 123 Main St, Vienna".
+    var marketplaceProviderSummary: String = ""
 
     @Relationship(deleteRule: .nullify, inverse: \FamilyMember.doctors)
     var patients: [FamilyMember] = []
@@ -29,6 +35,12 @@ final class Doctor {
         self.location = location
         self.notes = notes
         self.createdAt = createdAt
+    }
+
+    func setMarketplaceProvider(_ provider: MarketplaceProvider?) {
+        marketplaceProviderID = provider?.id ?? ""
+        marketplaceProviderData = try? provider?.record.jsonData()
+        marketplaceProviderSummary = provider?.summary ?? ""
     }
 
     static let commonSpecialties = [

@@ -1,23 +1,6 @@
 import Foundation
 import SwiftData
 
-/// FEHB enrollment type. Premiums depend on it.
-enum EnrollmentType: String, CaseIterable, Identifiable, Codable, Sendable {
-    case selfOnly
-    case selfPlusOne
-    case selfAndFamily
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .selfOnly: "Self Only"
-        case .selfPlusOne: "Self Plus One"
-        case .selfAndFamily: "Self and Family"
-        }
-    }
-}
-
 /// The household's global inputs. There is exactly one.
 @Model
 final class Household {
@@ -33,10 +16,18 @@ final class Household {
     /// County FIPS code, e.g. 51059 (Fairfax County). 0 means not set.
     var countyFIPS: Int = 0
     var countyName: String = ""
-    /// `CatalogPlan.key` of the current plan, e.g. "11|basic option". Empty until chosen.
+    /// `CatalogPlan.key` of the current FEHB plan, e.g. "11|basic option". Empty until chosen.
     var currentPlanKey: String = ""
+    /// `CatalogPlan.key` of the current Virginia marketplace plan, if the family has one. Usually empty.
+    var marketplaceCurrentPlanKey: String = ""
     /// JSON-encoded `UsageAssumptions`; nil means defaults.
     var usageData: Data?
+    /// `Market.rawValue` of the program last shown in the Plan Catalog or chosen for a new report.
+    /// Only a default for those views: each report records its own program.
+    var marketRaw: String = Market.fehb.rawValue
+    /// Expected household income for the plan year, in dollars. Marketplace savings depend on it;
+    /// it is sent only to the marketplace, never to an AI model. 0 means not set.
+    var annualIncome: Int = 0
 
     init(
         zipCode: String,
@@ -55,6 +46,11 @@ final class Household {
         set { enrollmentTypeRaw = newValue.rawValue }
     }
 
+    var market: Market {
+        get { Market(rawValue: marketRaw) ?? .fehb }
+        set { marketRaw = newValue.rawValue }
+    }
+
     var coverageLocation: CoverageLocation {
         CoverageLocation(zip: zipCode, state: stateCode, countyFIPS: countyFIPS == 0 ? nil : countyFIPS)
     }
@@ -64,9 +60,23 @@ final class Household {
         set { usageData = try? JSONEncoder().encode(newValue) }
     }
 
+    /// The current plan's key for one program.
+    func currentPlanKey(for market: Market) -> String {
+        switch market {
+        case .fehb: currentPlanKey
+        case .virginia: marketplaceCurrentPlanKey
+        }
+    }
+
+    /// Makes the plan the current plan for its own program.
     func setCurrentPlan(_ plan: CatalogPlan) {
-        currentPlanKey = plan.key
-        currentPlanName = plan.displayName
+        switch plan.market {
+        case .fehb:
+            currentPlanKey = plan.key
+            currentPlanName = plan.displayName
+        case .virginia:
+            marketplaceCurrentPlanKey = plan.key
+        }
     }
 }
 

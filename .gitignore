@@ -10,3 +10,8 @@ build/
 
 NOTES.md
 build-*/
+
+# Claude Code personal settings
+.claude/settings.local.json
+# vim-api.sh output
+tools/out/

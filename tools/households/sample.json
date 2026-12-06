@@ -1,0 +1,12 @@
+{
+  "_comment": "Fictional household for testing the Virginia marketplace guest flow.",
+  "zipCode": "22102",
+  "countyCode": "51059",
+  "coverageYear": "2027",
+  "householdIncome": 90000,
+  "members": [
+    {"dateOfBirth": "03/15/1981", "relationship": "SELF"},
+    {"dateOfBirth": "07/02/1983", "relationship": "SPOUSE"},
+    {"dateOfBirth": "09/10/2016", "relationship": "CHILD"}
+  ]
+}

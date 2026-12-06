@@ -29,7 +29,7 @@ struct PlanCostEstimate: Codable, Sendable, Hashable {
     }
 
     let planKey: String
-    /// Nil if OPM has no active-employee rate for this enrollment type.
+    /// Nil if the market's data has no premium for this household.
     let annualPremium: Decimal?
     let deductible: Decimal
     let outOfPocketMax: Decimal?
@@ -77,27 +77,39 @@ enum CostEngine {
         enrollmentType: EnrollmentType,
         usage: UsageAssumptions,
         medications: [ReportSnapshot.MedicationEntry] = [],
+        findings: [MedicationFinding] = [],
+        includeTaxCredit: Bool = true
+    ) -> PlanCostEstimate {
+        estimate(planKey: plan.key, terms: plan.terms(for: enrollmentType, includeTaxCredit: includeTaxCredit), usage: usage,
+                 medications: medications, findings: findings)
+    }
+
+    /// The estimate for any market's plan, from its `PlanTerms`.
+    static func estimate(
+        planKey: String,
+        terms: PlanTerms,
+        usage: UsageAssumptions,
+        medications: [ReportSnapshot.MedicationEntry] = [],
         findings: [MedicationFinding] = []
     ) -> PlanCostEstimate {
-        let benefits = plan.benefits
         var notes: [String] = []
 
-        let premium = plan.annualEmployeePremium(for: enrollmentType)
-        if premium == nil { notes.append("No active-employee premium in OPM data for \(enrollmentType.displayName).") }
+        let premium = terms.annualPremium
+        if premium == nil { notes.append(terms.missingPremiumNote) }
 
-        let deductible = CostShare.amount(opmText: benefits.deductible(for: enrollmentType)) ?? 0
-        let outOfPocketMax = CostShare.amount(opmText: benefits.outOfPocketMaximum(for: enrollmentType))
+        let deductible = CostShare.amount(opmText: terms.deductible) ?? 0
+        let outOfPocketMax = CostShare.amount(opmText: terms.outOfPocketMax)
         if outOfPocketMax == nil { notes.append("Out-of-pocket maximum not found; costs are not capped.") }
-        let rxMax = CostShare.amount(opmText: benefits.prescriptionOutOfPocketMaximum(for: enrollmentType))
+        let rxMax = CostShare.amount(opmText: terms.prescriptionOutOfPocketMax)
             .flatMap { $0 > 0 ? $0 : nil }
 
-        let accountType = benefits.accountType.flatMap { $0.lowercased().contains("not applicable") ? nil : $0 }
+        let accountType = terms.accountType.flatMap { $0.lowercased().contains("not applicable") ? nil : $0 }
         let contribution = accountType == nil
             ? 0
-            : CostShare.amount(opmText: benefits["Medical account contribution (\(KeyBenefits.label(enrollmentType)))"]) ?? 0
+            : CostShare.amount(opmText: terms.accountContribution) ?? 0
         let isHSA = accountType?.lowercased().contains("savings") ?? false
 
-        let drugLines = medications.map { drugLine(for: $0, plan: plan, findings: findings) }
+        let drugLines = medications.map { drugLine(for: $0, terms: terms, findings: findings) }
         let drugCost = drugLines.compactMap(\.memberPaysPerYear).reduce(0, +)
 
         var scenarios: [UsageScenario: PlanCostEstimate.ScenarioCost] = [:]
@@ -107,7 +119,7 @@ enum CostEngine {
             for service in CareService.allCases {
                 let assumption = usage[service]
                 let visits = assumption.visits(scenario)
-                let text = benefits[service.benefitColumn]
+                let text = terms.costShare[service]
                 let share = CostShare(opmText: text)
                 if case .unknown(let raw) = share, visits > 0, scenario == .expected {
                     notes.append("\(service.displayName): couldn't read \"\(raw)\"; counted the full visit cost.")
@@ -117,6 +129,12 @@ enum CostEngine {
                     switch share {
                     case .copay(let amount):
                         pays += amount
+                    case .copayAfterDeductible(let amount):
+                        let fromDeductible = min(deductibleLeft, assumption.allowedCost)
+                        deductibleLeft -= fromDeductible
+                        pays += fromDeductible < assumption.allowedCost
+                            ? fromDeductible + min(amount, assumption.allowedCost - fromDeductible)
+                            : fromDeductible
                     case .nothing:
                         break
                     case .coinsurance(let rate):
@@ -157,7 +175,7 @@ enum CostEngine {
         }()
 
         return PlanCostEstimate(
-            planKey: plan.key,
+            planKey: planKey,
             annualPremium: premium.map(rounded),
             deductible: deductible,
             outOfPocketMax: outOfPocketMax,
@@ -174,6 +192,15 @@ enum CostEngine {
     static func drugLine(
         for medication: ReportSnapshot.MedicationEntry,
         plan: CatalogPlan,
+        findings: [MedicationFinding]
+    ) -> PlanCostEstimate.DrugLine {
+        // Drug tiers don't depend on the enrollment type.
+        drugLine(for: medication, terms: plan.terms(for: .selfAndFamily), findings: findings)
+    }
+
+    static func drugLine(
+        for medication: ReportSnapshot.MedicationEntry,
+        terms: PlanTerms,
         findings: [MedicationFinding]
     ) -> PlanCostEstimate.DrugLine {
         let fills = max(0, medication.fillsPerYear ?? 12)
@@ -198,14 +225,17 @@ enum CostEngine {
             return line(perFill * Decimal(fills), "\(ReportComposer.money(perFill)) per fill (plan document) × \(fills)")
         }
         guard let tier = finding.tierNumber,
-              let tierText = plan.benefits.drugTiers.first(where: { $0.tier == tier })?.description
+              let tierText = terms.drugTiers.first(where: { $0.tier == tier })?.description
         else { return line(nil, "Covered, but the tier wasn't found") }
 
-        // OPM tier text looks like "Preferred Brand - 35% Coinsurance".
+        // Tier text looks like "Preferred Brand - 35% Coinsurance".
         let costText = tierText.components(separatedBy: " - ").last ?? tierText
         switch CostShare(opmText: costText) {
         case .copay(let amount):
             return line(amount * Decimal(fills), "Tier \(tier) copay \(ReportComposer.money(amount)) × \(fills) fills")
+        case .copayAfterDeductible(let amount):
+            return line(amount * Decimal(fills),
+                        "Tier \(tier) copay \(ReportComposer.money(amount)) after the deductible × \(fills) fills (deductible not counted)")
         case .nothing:
             return line(0, "Tier \(tier): no cost")
         case .coinsurance(let rate):

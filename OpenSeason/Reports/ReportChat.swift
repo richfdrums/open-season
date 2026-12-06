@@ -21,17 +21,17 @@ struct ChatMessage: Codable, Sendable, Hashable, Identifiable {
 /// Builds chat requests from a report. The model gets the report's anonymized text and the
 /// conversation, and no tools: answers come from the report plus general insurance knowledge.
 enum ReportChat {
-    static let system = """
-    You answer a family's questions about their US federal (FEHB) health plan comparison report, which is \
-    included below. The family will choose a plan during Open Season.
+    static func system(for market: Market) -> String { """
+    You answer a family's questions about their \(market.adjective) health plan comparison report, which is \
+    included below. The family will choose a plan during \(market.enrollmentPeriodName).
 
     Rules:
     - Base answers on the report. Use its numbers and findings. Do not invent plan-specific facts (premiums, \
     copays, drug tiers, network status, coverage rules) that the report doesn't contain. If the report doesn't \
-    say, say so, and suggest where to check: the plan's brochure, drug list, or provider directory, or a call \
+    say, say so, and suggest where to check: the plan's \(market.planDocument), drug list, or provider directory, or a call \
     to the plan.
     - You may explain how health insurance works in general (deductibles, coinsurance, out-of-pocket maximums, \
-    prior approval, HSAs and HRAs) and well-established FEHB rules. Say when something is general knowledge \
+    prior approval, HSAs and HRAs) and well-established \(market.shortName) rules. Say when something is general knowledge \
     rather than from the report.
     - You may do arithmetic with the report's numbers. Show the calculation briefly.
     - Refer to family members exactly by the report's labels, e.g. "Spouse (49)".
@@ -39,11 +39,12 @@ enum ReportChat {
     costs the report could not estimate.
     - This is help comparing plans, not medical advice.
     - Be concise and plain. Use short paragraphs and bullet lists. No tables and no headings.
-    """
+    """ }
 
-    static func request(report markdown: String, messages: [ChatMessage], sessionID: String?) -> LLMRequest {
+    static func request(report markdown: String, messages: [ChatMessage], sessionID: String?,
+                        market: Market = .fehb) -> LLMRequest {
         LLMRequest(
-            system: system + "\n\n<report>\n" + markdown + "\n</report>",
+            system: system(for: market) + "\n\n<report>\n" + markdown + "\n</report>",
             messages: merged(messages).map { message in
                 message.role == .user
                     ? .user(message.text)

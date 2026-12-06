@@ -1,0 +1,699 @@
+{
+ "success": true,
+ "status": "success",
+ "data": [
+  {
+   "issuerPlanNumber": "88380VA099001801",
+   "name": "Anthem HealthKeepers Bronze X DED 5500 HSA",
+   "level": "BRONZE",
+   "issuer": "HealthKeepers, Inc.",
+   "networkType": "HMO",
+   "networkName": "Pathway X Tiered Hospital and Pharmacy Advantage Network",
+   "networkURL": "https://www.anthem.com/find-care/?alphaprefix=YTR",
+   "premiumBeforeCredit": 1211.05,
+   "aptc": 748.0,
+   "premiumAfterCredit": 463.05,
+   "qualityRating": "3",
+   "hsa": "Yes",
+   "planCosts": {
+    "MAX_OOP_INTG_MED_DRUG": {
+     "outNetworkFly": "",
+     "inNetworkTier2Fly": "22000",
+     "inNetworkInd": "11000",
+     "combinedDefCoinsNetworkTier1": "",
+     "combinedInOutNetworkInd": "",
+     "outNetworkInd": "",
+     "combinedDefCoinsNetworkTier2": "",
+     "inNetworkTier2Ind": "11000",
+     "outNetworkFlyPerPerson": "",
+     "combinedInOutNetworkFlyPerPerson": "",
+     "inNetworkFlyPerPerson": "11000",
+     "combinedInOutNetworkFly": "",
+     "inNetworkTier2FlyPerPerson": "11000",
+     "inNetworkFly": "22000",
+     "limitExcepDisplay": ""
+    },
+    "DEDUCTIBLE_INTG_MED_DRUG": {
+     "outNetworkFly": "",
+     "inNetworkTier2Fly": "11000",
+     "inNetworkInd": "5500",
+     "combinedDefCoinsNetworkTier1": "35",
+     "combinedInOutNetworkInd": "",
+     "outNetworkInd": "",
+     "combinedDefCoinsNetworkTier2": "35",
+     "inNetworkTier2Ind": "5500",
+     "outNetworkFlyPerPerson": "",
+     "combinedInOutNetworkFlyPerPerson": "",
+     "inNetworkFlyPerPerson": "5500",
+     "combinedInOutNetworkFly": "",
+     "inNetworkTier2FlyPerPerson": "5500",
+     "inNetworkFly": "11000",
+     "limitExcepDisplay": ""
+    }
+   },
+   "planDetailsByMember": [
+    {
+     "premium": "490.40",
+     "id": "1",
+     "region": "10",
+     "personCovgDate": "01/01/2027",
+     "age": "45"
+    },
+    {
+     "premium": "460.85",
+     "id": "2",
+     "region": "10",
+     "personCovgDate": "01/01/2027",
+     "age": "43"
+    },
+    {
+     "premium": "259.80",
+     "id": "3",
+     "region": "10",
+     "personCovgDate": "01/01/2027",
+     "age": "10"
+    }
+   ],
+   "sbcUrl": "https://sbc.anthem.com/dpsdeeplink/deepLink/AnthemHealthKeepersBronzeXDED5500HSA/0FUB/English/DG166712061784.pdf",
+   "planBrochureUrl": "https://file.anthem.com/2027/1059937VAMESAHK_2027.pdf",
+   "providerLink": "https://www.anthem.com/find-care/?alphaprefix=YTR",
+   "formularyUrl": "https://www.anthem.com/VASelectdrugtier4",
+   "planTier1": {
+    "PRIMARY_VISIT": {
+     "displayVal": "$30 Copay"
+    },
+    "SPECIAL_VISIT": {
+     "displayVal": "35% Coinsurance after deductible"
+    },
+    "MENTAL_HEALTH_OUT": {
+     "displayVal": "35% Coinsurance after deductible"
+    },
+    "URGENT_CARE": {
+     "displayVal": "$50 Copay"
+    },
+    "EMERGENCY_SERVICES": {
+     "displayVal": "50% Coinsurance after deductible"
+    },
+    "PREVENT_SCREEN_IMMU": {
+     "displayVal": "No Charge"
+    },
+    "GENERIC": {
+     "displayVal": "35% Coinsurance after deductible"
+    },
+    "PREFERRED_BRAND": {
+     "displayVal": "40% Coinsurance after deductible"
+    },
+    "NON_PREFERRED_BRAND": {
+     "displayVal": "45% Coinsurance after deductible"
+    },
+    "SPECIALTY_DRUGS": {
+     "displayVal": "50% Coinsurance after deductible"
+    },
+    "LABORATORY_SERVICES": {
+     "displayVal": "35% Coinsurance after deductible"
+    }
+   },
+   "planOutNet": {
+    "PRIMARY_VISIT": {
+     "displayVal": "100% Coinsurance"
+    }
+   },
+   "doctors": {
+    "facilities": [],
+    "doctors": [
+     {
+      "providerId_placeholder": "aaaaaaaa-0000-4000-8000-000000000001",
+      "providerType": "doctor",
+      "prefix": "DR.",
+      "firstName": "JANE",
+      "middleName": "Q",
+      "lastName": "TESTDOCTOR",
+      "organizationName": null,
+      "address": [
+       {
+        "addLine1": "100 example st",
+        "addLine2": "ste 1",
+        "city": "vienna",
+        "zip": "22182",
+        "state": "VA",
+        "addressIdList": [
+         {
+          "networkStatus": "inNetWork",
+          "addressId": "x1",
+          "phoneNumbers": [],
+          "speciality": [
+           "Family Medicine"
+          ]
+         }
+        ],
+        "proximity": 3.1
+       },
+       {
+        "addLine1": "200 example ave",
+        "addLine2": "",
+        "city": "mc lean",
+        "zip": "22101",
+        "state": "VA",
+        "addressIdList": [
+         {
+          "networkStatus": "outNetWork",
+          "addressId": "x2",
+          "phoneNumbers": [],
+          "speciality": [
+           "Family Medicine"
+          ]
+         }
+        ],
+        "proximity": 4.0
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "issuerPlanNumber": "95185VA053000101",
+   "name": "KP VA Gold 0 Ded/500 RxDed/Vision",
+   "level": "GOLD",
+   "issuer": "Kaiser Permanente",
+   "networkType": "HMO",
+   "networkName": "Kaiser Foundation Health Plan of Mid Atlantic States Incorporated Signature",
+   "networkURL": "https://kpmidatlantic.sapphirecareselect.com/?ci=kpmas-dft&network_id=14",
+   "premiumBeforeCredit": 1622.31,
+   "aptc": 748.0,
+   "premiumAfterCredit": 874.31,
+   "qualityRating": "5",
+   "hsa": "No",
+   "planCosts": {
+    "MAX_OOP_INTG_MED_DRUG": {
+     "outNetworkFly": "",
+     "inNetworkTier2Fly": "",
+     "inNetworkInd": "9200",
+     "combinedDefCoinsNetworkTier1": "",
+     "combinedInOutNetworkInd": "",
+     "outNetworkInd": "",
+     "combinedDefCoinsNetworkTier2": "",
+     "inNetworkTier2Ind": "",
+     "outNetworkFlyPerPerson": "",
+     "combinedInOutNetworkFlyPerPerson": "",
+     "inNetworkFlyPerPerson": "9200",
+     "combinedInOutNetworkFly": "",
+     "inNetworkTier2FlyPerPerson": "",
+     "inNetworkFly": "18400",
+     "limitExcepDisplay": ""
+    },
+    "DEDUCTIBLE_DRUG": {
+     "outNetworkFly": "",
+     "inNetworkTier2Fly": "",
+     "inNetworkInd": "500",
+     "combinedDefCoinsNetworkTier1": "45",
+     "combinedInOutNetworkInd": "",
+     "outNetworkInd": "",
+     "combinedDefCoinsNetworkTier2": "",
+     "inNetworkTier2Ind": "",
+     "outNetworkFlyPerPerson": "",
+     "combinedInOutNetworkFlyPerPerson": "",
+     "inNetworkFlyPerPerson": "500",
+     "combinedInOutNetworkFly": "",
+     "inNetworkTier2FlyPerPerson": "",
+     "inNetworkFly": "",
+     "limitExcepDisplay": ""
+    },
+    "DEDUCTIBLE_MEDICAL": {
+     "outNetworkFly": "",
+     "inNetworkTier2Fly": "",
+     "inNetworkInd": "0",
+     "combinedDefCoinsNetworkTier1": "35",
+     "combinedInOutNetworkInd": "",
+     "outNetworkInd": "",
+     "combinedDefCoinsNetworkTier2": "",
+     "inNetworkTier2Ind": "",
+     "outNetworkFlyPerPerson": "",
+     "combinedInOutNetworkFlyPerPerson": "",
+     "inNetworkFlyPerPerson": "0",
+     "combinedInOutNetworkFly": "",
+     "inNetworkTier2FlyPerPerson": "",
+     "inNetworkFly": "0",
+     "limitExcepDisplay": ""
+    }
+   },
+   "planDetailsByMember": [
+    {
+     "premium": "656.93",
+     "id": "1",
+     "region": "10",
+     "personCovgDate": "01/01/2027",
+     "age": "45"
+    },
+    {
+     "premium": "617.35",
+     "id": "2",
+     "region": "10",
+     "personCovgDate": "01/01/2027",
+     "age": "43"
+    },
+    {
+     "premium": "348.03",
+     "id": "3",
+     "region": "10",
+     "personCovgDate": "01/01/2027",
+     "age": "10"
+    }
+   ],
+   "sbcUrl": "https://healthy.kaiserpermanente.org/content/dam/kporg/final/documents/health-plan-documents/summary-of-benefits/mas/va/individual-family/2027/95185VA0530001-01-en-2027.pdf",
+   "planBrochureUrl": "https://healthy.kaiserpermanente.org/content/dam/kporg/final/documents/health-plan-documents/brochure/on-individual-family-plan-brochure-va-en-2027.pdf",
+   "providerLink": "https://kpmidatlantic.sapphirecareselect.com/?ci=kpmas-dft&network_id=14",
+   "formularyUrl": "https://healthy.kaiserpermanente.org/content/dam/kporg/final/documents/formularies/mas/marketplace-formulary-mas-en.pdf",
+   "planTier1": {
+    "PRIMARY_VISIT": {
+     "displayVal": "$20 Copay"
+    },
+    "SPECIAL_VISIT": {
+     "displayVal": "$40 Copay"
+    },
+    "MENTAL_HEALTH_OUT": {
+     "displayVal": "$20 Copay"
+    },
+    "URGENT_CARE": {
+     "displayVal": "$40 Copay"
+    },
+    "EMERGENCY_SERVICES": {
+     "displayVal": "$500 Copay"
+    },
+    "PREVENT_SCREEN_IMMU": {
+     "displayVal": "No Charge"
+    },
+    "GENERIC": {
+     "displayVal": "$15 Copay"
+    },
+    "PREFERRED_BRAND": {
+     "displayVal": "$55 Copay"
+    },
+    "NON_PREFERRED_BRAND": {
+     "displayVal": "45% Coinsurance after deductible"
+    },
+    "SPECIALTY_DRUGS": {
+     "displayVal": "50% Coinsurance after deductible"
+    },
+    "LABORATORY_SERVICES": {
+     "displayVal": "$30 Copay"
+    }
+   },
+   "planOutNet": {
+    "PRIMARY_VISIT": {
+     "displayVal": "100% Coinsurance"
+    }
+   },
+   "doctors": {
+    "facilities": [],
+    "doctors": [
+     {
+      "providerId_placeholder": "aaaaaaaa-0000-4000-8000-000000000001",
+      "providerType": "doctor",
+      "prefix": "DR.",
+      "firstName": "JANE",
+      "middleName": "Q",
+      "lastName": "TESTDOCTOR",
+      "organizationName": null,
+      "address": [
+       {
+        "addLine1": "100 example st",
+        "addLine2": "ste 1",
+        "city": "vienna",
+        "zip": "22182",
+        "state": "VA",
+        "addressIdList": [
+         {
+          "networkStatus": "outNetWork",
+          "addressId": "x1",
+          "phoneNumbers": [],
+          "speciality": [
+           "Family Medicine"
+          ]
+         }
+        ],
+        "proximity": 3.1
+       },
+       {
+        "addLine1": "200 example ave",
+        "addLine2": "",
+        "city": "mc lean",
+        "zip": "22101",
+        "state": "VA",
+        "addressIdList": [
+         {
+          "networkStatus": "outNetWork",
+          "addressId": "x2",
+          "phoneNumbers": [],
+          "speciality": [
+           "Family Medicine"
+          ]
+         }
+        ],
+        "proximity": 4.0
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "issuerPlanNumber": "25922VA001005001",
+   "name": "Bronze Classic Standard",
+   "level": "BRONZE",
+   "issuer": "Oscar Insurance Company",
+   "networkType": "EPO",
+   "networkName": "Individual Virginia",
+   "networkURL": "https://www.hioscar.com/search/?networkId=027&year=2027",
+   "premiumBeforeCredit": 1215.58,
+   "aptc": 748.0,
+   "premiumAfterCredit": 467.58,
+   "qualityRating": null,
+   "hsa": "Yes",
+   "planCosts": {
+    "MAX_OOP_INTG_MED_DRUG": {
+     "outNetworkFly": "",
+     "inNetworkTier2Fly": "",
+     "inNetworkInd": "10500",
+     "combinedDefCoinsNetworkTier1": "",
+     "combinedInOutNetworkInd": "",
+     "outNetworkInd": "",
+     "combinedDefCoinsNetworkTier2": "",
+     "inNetworkTier2Ind": "",
+     "outNetworkFlyPerPerson": "",
+     "combinedInOutNetworkFlyPerPerson": "",
+     "inNetworkFlyPerPerson": "10500",
+     "combinedInOutNetworkFly": "",
+     "inNetworkTier2FlyPerPerson": "",
+     "inNetworkFly": "21000",
+     "limitExcepDisplay": ""
+    },
+    "DEDUCTIBLE_INTG_MED_DRUG": {
+     "outNetworkFly": "",
+     "inNetworkTier2Fly": "",
+     "inNetworkInd": "7500",
+     "combinedDefCoinsNetworkTier1": "50",
+     "combinedInOutNetworkInd": "",
+     "outNetworkInd": "",
+     "combinedDefCoinsNetworkTier2": "",
+     "inNetworkTier2Ind": "",
+     "outNetworkFlyPerPerson": "",
+     "combinedInOutNetworkFlyPerPerson": "",
+     "inNetworkFlyPerPerson": "7500",
+     "combinedInOutNetworkFly": "",
+     "inNetworkTier2FlyPerPerson": "",
+     "inNetworkFly": "15000",
+     "limitExcepDisplay": ""
+    }
+   },
+   "planDetailsByMember": [
+    {
+     "premium": "492.23",
+     "id": "1",
+     "region": "10",
+     "personCovgDate": "01/01/2027",
+     "age": "45"
+    },
+    {
+     "premium": "462.58",
+     "id": "2",
+     "region": "10",
+     "personCovgDate": "01/01/2027",
+     "age": "43"
+    },
+    {
+     "premium": "260.77",
+     "id": "3",
+     "region": "10",
+     "personCovgDate": "01/01/2027",
+     "age": "10"
+    }
+   ],
+   "sbcUrl": "https://d3ul0st9g52g6o.cloudfront.net/2027/VA/sbc/2027_25922VA001005001.pdf",
+   "planBrochureUrl": "https://www.hioscar.com/asset/plan-brochure-virginia-2027",
+   "providerLink": "https://www.hioscar.com/search/?networkId=027&year=2027",
+   "formularyUrl": "https://www.hioscar.com/search-documents/drug-formularies/",
+   "planTier1": {
+    "PRIMARY_VISIT": {
+     "displayVal": "$50 Copay"
+    },
+    "SPECIAL_VISIT": {
+     "displayVal": "$100 Copay"
+    },
+    "MENTAL_HEALTH_OUT": {
+     "displayVal": "$50 Copay"
+    },
+    "URGENT_CARE": {
+     "displayVal": "$75 Copay"
+    },
+    "EMERGENCY_SERVICES": {
+     "displayVal": "50% Coinsurance after deductible"
+    },
+    "PREVENT_SCREEN_IMMU": {
+     "displayVal": "0% Coinsurance"
+    },
+    "GENERIC": {
+     "displayVal": "$25 Copay"
+    },
+    "PREFERRED_BRAND": {
+     "displayVal": "$50 Copay after deductible"
+    },
+    "NON_PREFERRED_BRAND": {
+     "displayVal": "$100 Copay after deductible"
+    },
+    "SPECIALTY_DRUGS": {
+     "displayVal": "$500 Copay after deductible"
+    },
+    "LABORATORY_SERVICES": {
+     "displayVal": "50% Coinsurance after deductible"
+    }
+   },
+   "planOutNet": {
+    "PRIMARY_VISIT": {
+     "displayVal": "100% Coinsurance"
+    }
+   },
+   "doctors": {
+    "facilities": [],
+    "doctors": [
+     {
+      "providerId_placeholder": "aaaaaaaa-0000-4000-8000-000000000001",
+      "providerType": "doctor",
+      "prefix": "DR.",
+      "firstName": "JANE",
+      "middleName": "Q",
+      "lastName": "TESTDOCTOR",
+      "organizationName": null,
+      "address": [
+       {
+        "addLine1": "100 example st",
+        "addLine2": "ste 1",
+        "city": "vienna",
+        "zip": "22182",
+        "state": "VA",
+        "addressIdList": [
+         {
+          "networkStatus": "inNetWork",
+          "addressId": "x1",
+          "phoneNumbers": [],
+          "speciality": [
+           "Family Medicine"
+          ]
+         }
+        ],
+        "proximity": 3.1
+       },
+       {
+        "addLine1": "200 example ave",
+        "addLine2": "",
+        "city": "mc lean",
+        "zip": "22101",
+        "state": "VA",
+        "addressIdList": [
+         {
+          "networkStatus": "outNetWork",
+          "addressId": "x2",
+          "phoneNumbers": [],
+          "speciality": [
+           "Family Medicine"
+          ]
+         }
+        ],
+        "proximity": 4.0
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "issuerPlanNumber": "88380VA099004301",
+   "name": "Anthem HealthKeepers Gold X DED 1050",
+   "level": "GOLD",
+   "issuer": "HealthKeepers, Inc.",
+   "networkType": "HMO",
+   "networkName": "Pathway X Tiered Hospital and Pharmacy Advantage Network",
+   "networkURL": "https://www.anthem.com/find-care/?alphaprefix=YTR",
+   "premiumBeforeCredit": 1491.52,
+   "aptc": 748.0,
+   "premiumAfterCredit": 743.52,
+   "qualityRating": "3",
+   "hsa": "No",
+   "planCosts": {
+    "MAX_OOP_INTG_MED_DRUG": {
+     "outNetworkFly": "",
+     "inNetworkTier2Fly": "20300",
+     "inNetworkInd": "10150",
+     "combinedDefCoinsNetworkTier1": "",
+     "combinedInOutNetworkInd": "",
+     "outNetworkInd": "",
+     "combinedDefCoinsNetworkTier2": "",
+     "inNetworkTier2Ind": "10150",
+     "outNetworkFlyPerPerson": "",
+     "combinedInOutNetworkFlyPerPerson": "",
+     "inNetworkFlyPerPerson": "10150",
+     "combinedInOutNetworkFly": "",
+     "inNetworkTier2FlyPerPerson": "10150",
+     "inNetworkFly": "20300",
+     "limitExcepDisplay": ""
+    },
+    "DEDUCTIBLE_INTG_MED_DRUG": {
+     "outNetworkFly": "",
+     "inNetworkTier2Fly": "3150",
+     "inNetworkInd": "1050",
+     "combinedDefCoinsNetworkTier1": "30",
+     "combinedInOutNetworkInd": "",
+     "outNetworkInd": "",
+     "combinedDefCoinsNetworkTier2": "30",
+     "inNetworkTier2Ind": "1050",
+     "outNetworkFlyPerPerson": "",
+     "combinedInOutNetworkFlyPerPerson": "",
+     "inNetworkFlyPerPerson": "1050",
+     "combinedInOutNetworkFly": "",
+     "inNetworkTier2FlyPerPerson": "1050",
+     "inNetworkFly": "3150",
+     "limitExcepDisplay": ""
+    }
+   },
+   "planDetailsByMember": [
+    {
+     "premium": "603.97",
+     "id": "1",
+     "region": "10",
+     "personCovgDate": "01/01/2027",
+     "age": "45"
+    },
+    {
+     "premium": "567.58",
+     "id": "2",
+     "region": "10",
+     "personCovgDate": "01/01/2027",
+     "age": "43"
+    },
+    {
+     "premium": "319.97",
+     "id": "3",
+     "region": "10",
+     "personCovgDate": "01/01/2027",
+     "age": "10"
+    }
+   ],
+   "sbcUrl": "https://sbc.anthem.com/dpsdeeplink/deepLink/AnthemHealthKeepersGoldXDED1050/0DP9/English/DG166712061786.pdf",
+   "planBrochureUrl": "https://file.anthem.com/2027/1059937VAMESAHK_2027.pdf",
+   "providerLink": "https://www.anthem.com/find-care/?alphaprefix=YTR",
+   "formularyUrl": "https://www.anthem.com/VASelectdrugtier4",
+   "planTier1": {
+    "PRIMARY_VISIT": {
+     "displayVal": "First 5 visits at no charge, then $10 Copay"
+    },
+    "SPECIAL_VISIT": {
+     "displayVal": "$50 Copay"
+    },
+    "MENTAL_HEALTH_OUT": {
+     "displayVal": "30% Coinsurance after deductible"
+    },
+    "URGENT_CARE": {
+     "displayVal": "$40 Copay"
+    },
+    "EMERGENCY_SERVICES": {
+     "displayVal": "50% Coinsurance after deductible"
+    },
+    "PREVENT_SCREEN_IMMU": {
+     "displayVal": "No Charge"
+    },
+    "GENERIC": {
+     "displayVal": "$5 Copay"
+    },
+    "PREFERRED_BRAND": {
+     "displayVal": "$45 Copay"
+    },
+    "NON_PREFERRED_BRAND": {
+     "displayVal": "45% Coinsurance after deductible"
+    },
+    "SPECIALTY_DRUGS": {
+     "displayVal": "50% Coinsurance after deductible"
+    },
+    "LABORATORY_SERVICES": {
+     "displayVal": "30% Coinsurance after deductible"
+    }
+   },
+   "planOutNet": {
+    "PRIMARY_VISIT": {
+     "displayVal": "100% Coinsurance"
+    }
+   },
+   "doctors": {
+    "facilities": [],
+    "doctors": [
+     {
+      "providerId_placeholder": "aaaaaaaa-0000-4000-8000-000000000001",
+      "providerType": "doctor",
+      "prefix": "DR.",
+      "firstName": "JANE",
+      "middleName": "Q",
+      "lastName": "TESTDOCTOR",
+      "organizationName": null,
+      "address": [
+       {
+        "addLine1": "100 example st",
+        "addLine2": "ste 1",
+        "city": "vienna",
+        "zip": "22182",
+        "state": "VA",
+        "addressIdList": [
+         {
+          "networkStatus": "outNetWork",
+          "addressId": "x1",
+          "phoneNumbers": [],
+          "speciality": [
+           "Family Medicine"
+          ]
+         }
+        ],
+        "proximity": 3.1
+       },
+       {
+        "addLine1": "200 example ave",
+        "addLine2": "",
+        "city": "mc lean",
+        "zip": "22101",
+        "state": "VA",
+        "addressIdList": [
+         {
+          "networkStatus": "outNetWork",
+          "addressId": "x2",
+          "phoneNumbers": [],
+          "speciality": [
+           "Family Medicine"
+          ]
+         }
+        ],
+        "proximity": 4.0
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

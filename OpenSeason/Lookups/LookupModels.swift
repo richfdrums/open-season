@@ -85,6 +85,26 @@ struct DoctorFinding: Codable, Sendable, Hashable {
     var placeholder: Bool?
     /// The option the family's answer was set on, when it's shared from another option on the same network.
     var sharedFrom: String?
+    /// True when the network status comes from the marketplace's provider directory, not an AI lookup.
+    var fromMarketplace: Bool? = nil
+
+    /// The marketplace's answer for a doctor the family matched to its directory.
+    static func marketplace(_ doctor: String, status: MarketplaceQuote.ProviderStatus, checkURL: String?) -> DoctorFinding {
+        let details: String
+        switch status.status {
+        case .yes:
+            let offices = status.inNetworkAddresses.isEmpty ? "" : " at \(status.inNetworkAddresses.formatted(.list(type: .and)))"
+            let some = status.addressCount > status.inNetworkAddresses.count ? " (not at every office they use)" : ""
+            details = "The marketplace's directory lists \(status.name) as in network\(offices)\(some)."
+        case .no:
+            details = "The marketplace's directory lists \(status.name) as out of network."
+        case .unknown:
+            details = "The marketplace's directory has no network status for \(status.name)."
+        }
+        return DoctorFinding(doctor: doctor, inNetwork: status.status, details: details, sourceURL: nil, sourceQuote: nil,
+                             checkURL: checkURL, confidence: status.status == .unknown ? .unknown : .verified,
+                             validationNote: nil, fromMarketplace: true)
+    }
 
     static func notFound(_ doctor: String, note: String, checkURL: String?) -> DoctorFinding {
         DoctorFinding(doctor: doctor, inNetwork: .unknown, details: note, sourceURL: nil, sourceQuote: nil,
@@ -112,6 +132,7 @@ struct LookupJob: Sendable {
     let zipCode: String
     let stateCode: String
     let enrollmentType: EnrollmentType
+    var market: Market = .fehb
 }
 
 struct PlanLookupResult: Codable, Sendable, Hashable {

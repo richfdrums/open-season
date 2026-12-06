@@ -27,6 +27,16 @@ struct HouseholdOverviewView: View {
                             ?? household.currentPlanName
                     )
                 }
+                if household.annualIncome > 0 || !household.marketplaceCurrentPlanKey.isEmpty {
+                    Section("Virginia's Insurance Marketplace") {
+                        LabeledContent("Expected income", value: household.annualIncome > 0
+                                       ? Money.format(Decimal(household.annualIncome)) : "Not set")
+                        LabeledContent(
+                            "Current marketplace plan",
+                            value: store.marketplaceCatalog?.plan(withKey: household.marketplaceCurrentPlanKey)?.displayName ?? "None"
+                        )
+                    }
+                }
             }
 
             Section("Family") {

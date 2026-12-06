@@ -20,9 +20,10 @@ struct ReportNarrative: Codable, Sendable, Hashable {
 struct ReportWriter: Sendable {
     let client: any LLMClient
     let providerSummary: String
+    var market: Market = .fehb
 
-    static let system = """
-    You help a family choose a US federal (FEHB) health plan. You are given their comparison report. \
+    static func system(for market: Market) -> String { """
+    You help a family choose a \(market.adjective) health plan. You are given their comparison report. \
     Write a short, plain-English summary for them.
 
     Rules:
@@ -38,11 +39,11 @@ struct ReportWriter: Sendable {
       **Watch out for:** 1–4 bullets on risks and unknowns.
       **Before you enroll:** 2–5 short checklist items (things to confirm, e.g. call a doctor's office).
     - No headings, no tables. About 200–350 words.
-    """
+    """ }
 
     func write(report markdown: String, aliases: [String: String]) async throws -> ReportNarrative {
         let response = try await client.send(LLMRequest(
-            system: Self.system,
+            system: Self.system(for: market),
             messages: [.user("Here is the report:\n\n" + markdown)],
             maxTokens: 8_000,
             effort: "medium"
@@ -136,7 +137,7 @@ extension ReportSnapshot {
         copy.family = family.map { Person(name: labels[$0.name] ?? "Family member", relationship: $0.relationship, age: $0.age) }
         copy.doctors = doctors.map {
             DoctorEntry(name: $0.name, specialty: $0.specialty, practice: $0.practice, location: $0.location,
-                        patients: relabel($0.patients))
+                        patients: relabel($0.patients), marketplaceProviderID: $0.marketplaceProviderID)
         }
         copy.medications = medications.map {
             MedicationEntry(name: $0.name, dosage: $0.dosage, notes: $0.notes, takenBy: relabel($0.takenBy),

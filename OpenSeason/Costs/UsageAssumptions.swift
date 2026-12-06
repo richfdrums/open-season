@@ -19,17 +19,6 @@ enum CareService: String, Codable, Sendable, CaseIterable, Identifiable {
         case .emergency: "Emergency room visits"
         }
     }
-
-    /// The OPM benefits column for this service.
-    var benefitColumn: String {
-        switch self {
-        case .primaryCare: "Primary Care Office Visit"
-        case .specialist: "Specialist Office Visit"
-        case .mentalHealth: "Professional Services (Mental Health and Substance Use Disorder)"
-        case .urgentCare: "Urgent Care"
-        case .emergency: "Emergency Care"
-        }
-    }
 }
 
 enum UsageScenario: String, Codable, Sendable, CaseIterable, Identifiable {

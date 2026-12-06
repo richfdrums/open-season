@@ -112,6 +112,14 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
    - A panel beside each report (next to Findings) that answers questions from the report's text, streamed as they're written.
    - Names typed in questions are swapped for labels before sending and restored in answers.
    - The conversation is saved with the report. Uses the "Ask AI chat" provider.
+7. ✅ **Virginia's Insurance Marketplace** (for a friend's household):
+   - Data source: the marketplace's guest shopping flow returns every plan for a household (per-person premiums, savings, plan costs, document links) and each named doctor's network status per plan. Its drug check is unreliable, so drugs use AI lookups. Helper: `tools/vim-api.sh`.
+   - Market split: `Market` + `PlanTerms`; FEHB code in `Markets/FEHB/`. FEHB reports and prompts are unchanged (checked byte for byte against `main`).
+   - Plan import: `VirginiaMarketplaceClient` runs the guest flow from the app; plans become `CatalogPlan`s with a `MarketplaceQuote` (monthly premiums before and after savings, per-person premiums, deductibles, limits). Cached per household, with a fingerprint that flags stale quotes.
+   - Program per report, not per household: New Report and the Plan Catalog switch between FEHB and Virginia Marketplace. A marketplace report can compare against the current FEHB plan ("what if we left federal service"), with the premium tax credit off by default then (people offered FEHB generally can't get it).
+   - Settings: a current plan per program; ZIP → county from the marketplace; expected income. Doctors can be matched once to the marketplace's provider directory.
+   - Plan Catalog and plan details for Virginia; reports show full premium, savings and premium after savings (monthly), the separate drug deductible, HSA eligibility, and marketplace doctor answers (labelled "marketplace"; the family's answers still win).
+   - Cost engine reads the marketplace's wording ("$50 Copay after deductible", "No Charge after deductible", "First 3 visits at no charge, then …").
 
 ## Decided
 
@@ -127,6 +135,9 @@ using OPM data and AI lookups (from any provider), and saves every comparison re
 - Doctor lookups can be turned off in Settings → AI: most provider directories are search apps the AI can't use.
 
 ## Open questions
+
+- Virginia's Insurance Marketplace: check its terms of use for app access (the app makes the same calls as its guest pages, with an honest `OpenSeason/1.0` user agent).
+- Virginia: per-person "needs coverage" (someone with other coverage) isn't modeled yet. Everyone in Family is quoted.
 
 - First full OpenRouter lookup run: check accuracy against the FEP Blue Basic 2027 drug list.
 - Brochure PDF URL pattern on opm.gov (needed in step 4).

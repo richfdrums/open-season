@@ -48,3 +48,33 @@ struct LiveProviderTests {
         #expect(result.medications.count == 4)
     }
 }
+
+/// Real calls to Virginia's Insurance Marketplace for a fictional household, off by default:
+/// TEST_RUNNER_OPENSEASON_LIVE=1 xcodebuild test ... -only-testing:OpenSeasonTests/LiveMarketplaceTests
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["OPENSEASON_LIVE"] == "1"))
+struct LiveMarketplaceTests {
+    @Test func quotesAFictionalHousehold() async throws {
+        let client = VirginiaMarketplaceClient()
+        let counties = try await client.counties(zip: "22102")
+        #expect(counties.contains { $0.fips == 51059 })
+
+        let doctors = try await client.searchDoctors(name: "Smith", zip: "22102", miles: 5)
+        let doctor = try #require(doctors.first)
+        print("LIVE doctor: \(doctor.summary)")
+
+        let request = MarketplaceRequest(
+            zipCode: "22102", countyFIPS: "51059", countyName: "Fairfax", coverageYear: VirginiaMarketplace.coverageYear,
+            householdIncome: 90_000,
+            members: [.init(relationship: .primary, birthYear: 1981), .init(relationship: .spouse, birthYear: 1983),
+                      .init(relationship: .child, birthYear: 2016)],
+            providers: [.init(id: doctor.id, record: doctor.record)]
+        )
+        let quote = try await client.quote(request) { print("LIVE \($0)") }
+        print("LIVE \(quote.plans.count) plans; tax credit \(String(describing: quote.savings.monthlyTaxCredit))")
+        #expect(quote.plans.count > 20)
+        #expect(quote.plans.allSatisfy { $0.marketplace?.members.count == 3 })
+        let statuses = quote.plans.compactMap { $0.marketplace?.provider(doctor.id)?.status }
+        print("LIVE \(doctor.name): in network on \(statuses.filter { $0 == .yes }.count) of \(statuses.count) plans")
+        #expect(statuses.count == quote.plans.count)
+    }
+}

@@ -6,15 +6,15 @@ struct PlanRow: Identifiable, Hashable {
     let plan: CatalogPlan
     let isCurrent: Bool
     let isAvailable: Bool
-    let biweekly: Decimal?
+    /// The household's premium per payment period (biweekly for FEHB, monthly for the marketplace).
+    let perPeriod: Decimal?
     let annual: Decimal?
+    let deductible: String
+    let outOfPocketMax: String
 
     var id: String { plan.key }
     var name: String { plan.displayName }
-    var kind: String { "\(plan.networkType) · \(plan.optionType)" }
-    var deductible: String { plan.benefits.deductible(for: enrollmentType) ?? "—" }
-    var outOfPocketMax: String { plan.benefits.outOfPocketMaximum(for: enrollmentType) ?? "—" }
-    let enrollmentType: EnrollmentType
+    var kind: String { plan.kindDescription }
 
     /// Plans without a rate sort last.
     var annualSortValue: Decimal { annual ?? Decimal.greatestFiniteMagnitude }
@@ -24,19 +24,25 @@ struct PlanRow: Identifiable, Hashable {
 struct PlanCatalogView: View {
     @Environment(CatalogStore.self) private var store
     @Query private var households: [Household]
+    @Query(sort: \FamilyMember.sortOrder) private var members: [FamilyMember]
+    @Query private var doctors: [Doctor]
 
     @State private var showAllPlans = false
     @State private var searchText = ""
     @State private var selection: PlanRow.ID?
     @State private var sortOrder = [KeyPathComparator(\PlanRow.annualSortValue)]
     @State private var showInspector = true
+    @State private var fetchProblem: String?
 
     private var household: Household? { households.first }
+    private var market: Market { household?.market ?? .fehb }
 
     var body: some View {
         Group {
-            if let catalog = store.catalog, let household {
+            if let household, let catalog = store.catalog(for: market) {
                 catalogTable(catalog, household: household)
+            } else if market == .virginia {
+                marketplaceEmptyState
             } else if case .failed(let message) = store.status {
                 ContentUnavailableView("Plan Catalog Unavailable", systemImage: "exclamationmark.triangle", description: Text(message))
             } else {
@@ -45,28 +51,102 @@ struct PlanCatalogView: View {
         }
         .navigationTitle("Plan Catalog")
         .toolbar {
-            ToolbarItem {
-                Toggle("All Plans", systemImage: "globe", isOn: $showAllPlans)
-                    .help("Show plans outside your area too")
-            }
-            ToolbarItem {
-                Button {
-                    Task { await store.refreshFromOPM() }
-                } label: {
-                    if store.status == .refreshing {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Label("Refresh from OPM", systemImage: "arrow.clockwise")
-                    }
+            ToolbarItem(placement: .navigation) {
+                Picker("Program", selection: Binding(get: { market }, set: { household?.market = $0 })) {
+                    ForEach(Market.allCases) { Text($0.pickerLabel).tag($0) }
                 }
-                .disabled(store.isBusy)
-                .help("Download the latest plan data from OPM")
+                .pickerStyle(.segmented)
+                .help("Which program's plans to show")
+            }
+            if market == .fehb {
+                ToolbarItem {
+                    Toggle("All Plans", systemImage: "globe", isOn: $showAllPlans)
+                        .help("Show plans outside your area too")
+                }
+                ToolbarItem {
+                    Button {
+                        Task { await store.refreshFromOPM() }
+                    } label: {
+                        if store.status == .refreshing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("Refresh from OPM", systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .disabled(store.isBusy)
+                    .help("Download the latest plan data from OPM")
+                }
+            } else {
+                ToolbarItem {
+                    Button {
+                        fetchMarketplacePlans()
+                    } label: {
+                        if store.marketplaceStatus == .refreshing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("Get Plans from the Marketplace", systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .disabled(store.marketplaceStatus == .refreshing)
+                    .help("Get every plan for your household from Virginia's Insurance Marketplace")
+                }
             }
             ToolbarItem {
                 Toggle("Details", systemImage: "sidebar.right", isOn: $showInspector)
             }
         }
     }
+
+    // MARK: - Marketplace
+
+    private var marketplaceEmptyState: some View {
+        ContentUnavailableView {
+            Label("No Plans Yet", systemImage: "list.bullet.rectangle")
+        } description: {
+            VStack(spacing: 8) {
+                Text("Get every plan for your household from Virginia's Insurance Marketplace, priced after savings, with your matched doctors' network status.")
+                Text("The app sends your ZIP code, county, income, each person's relationship and birth year, and your matched doctors. No names.")
+                    .font(.caption)
+                if let progress = store.marketplaceProgress {
+                    Text(progress).foregroundStyle(.secondary)
+                }
+                if let problem = fetchProblem ?? failure(store.marketplaceStatus) {
+                    Text(problem).foregroundStyle(.red)
+                }
+            }
+        } actions: {
+            Button("Get Plans") { fetchMarketplacePlans() }
+                .buttonStyle(.borderedProminent)
+                .disabled(store.marketplaceStatus == .refreshing)
+        }
+    }
+
+    private func fetchMarketplacePlans() {
+        guard let household else { return }
+        do {
+            let request = try MarketplaceRequest.make(household: household, members: members, doctors: doctors)
+            fetchProblem = nil
+            Task { await store.fetchMarketplacePlans(request) }
+        } catch {
+            fetchProblem = error.localizedDescription
+        }
+    }
+
+    private func failure(_ status: CatalogStore.Status) -> String? {
+        if case .failed(let message) = status { return message }
+        return nil
+    }
+
+    /// Why the saved marketplace plans may not match the household's settings any more.
+    private func staleReason(_ info: MarketplaceCatalogInfo, household: Household) -> String? {
+        guard let current = try? MarketplaceRequest.make(household: household, members: members, doctors: doctors) else {
+            return nil
+        }
+        guard current.fingerprint != info.request.fingerprint else { return nil }
+        return "Your household, income or matched doctors changed since these plans were fetched. Get plans again to update prices and doctor networks."
+    }
+
+    // MARK: - Table
 
     private func catalogTable(_ catalog: PlanCatalog, household: Household) -> some View {
         let rows = rows(for: catalog, household: household)
@@ -86,8 +166,8 @@ struct PlanCatalogView: View {
                 .width(min: 220, ideal: 320)
                 TableColumn("Type", value: \.kind)
                     .width(min: 90, ideal: 120)
-                TableColumn("Biweekly", value: \.annualSortValue) { row in
-                    Text(row.biweekly.map(Money.format) ?? "—").monospacedDigit()
+                TableColumn(market.premiumPeriod.capitalized, value: \.annualSortValue) { row in
+                    Text(row.perPeriod.map(Money.format) ?? "—").monospacedDigit()
                 }
                 .width(min: 70, ideal: 80)
                 TableColumn("Annual", value: \.annualSortValue) { row in
@@ -101,7 +181,11 @@ struct PlanCatalogView: View {
             }
             .searchable(text: $searchText, prompt: "Search plans")
             Divider()
-            footer(catalog, household: household, count: rows.count)
+            if let info = catalog.marketplace {
+                marketplaceFooter(catalog, info: info, household: household, count: rows.count)
+            } else {
+                footer(catalog, household: household, count: rows.count)
+            }
         }
         .inspector(isPresented: $showInspector) {
             Group {
@@ -139,19 +223,54 @@ struct PlanCatalogView: View {
         .padding(8)
     }
 
+    private func marketplaceFooter(_ catalog: PlanCatalog, info: MarketplaceCatalogInfo, household: Household, count: Int) -> some View {
+        let savings = info.savings
+        let credit = savings.monthlyTaxCredit.map { "after a tax credit of up to \(Money.format($0)) a month" }
+            ?? "with no tax credit (the marketplace estimates none for this income)"
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text("\(count) plans for \(info.request.householdDescription) in ZIP \(info.request.zipCode)")
+                Text("· Monthly premiums are \(credit).")
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            if !savings.otherCoverageNotes.isEmpty {
+                Label("The marketplace says \(savings.otherCoverageNotes.formatted(.list(type: .and))). Plan prices may not apply to them.",
+                      systemImage: "info.circle")
+                    .foregroundStyle(.orange)
+            }
+            if let stale = staleReason(info, household: household) {
+                Label(stale, systemImage: "exclamationmark.arrow.circlepath").foregroundStyle(.orange)
+            }
+            if let progress = store.marketplaceProgress {
+                Text(progress).foregroundStyle(.secondary)
+            }
+            Text(catalog.source.citation).foregroundStyle(.secondary)
+            if let problem = fetchProblem ?? failure(store.marketplaceStatus) {
+                Text(problem).foregroundStyle(.red)
+            }
+        }
+        .font(.caption)
+        .padding(8)
+    }
+
     private func rows(for catalog: PlanCatalog, household: Household) -> [PlanRow] {
         let location = household.coverageLocation
         let type = household.enrollmentType
+        let isMarketplace = catalog.marketplace != nil
         let query = searchText.trimmingCharacters(in: .whitespaces).lowercased()
         return catalog.plans
             .map { plan in
-                PlanRow(
+                let terms = plan.terms(for: type)
+                return PlanRow(
                     plan: plan,
-                    isCurrent: plan.key == household.currentPlanKey,
-                    isAvailable: plan.isAvailable(at: location),
-                    biweekly: plan.rate(for: type)?.employeePays,
-                    annual: plan.annualEmployeePremium(for: type),
-                    enrollmentType: type
+                    isCurrent: plan.key == household.currentPlanKey(for: plan.market),
+                    // Marketplace plans were quoted for the household's own location.
+                    isAvailable: isMarketplace || plan.isAvailable(at: location),
+                    perPeriod: terms.premiumPerPeriod,
+                    annual: terms.annualPremium,
+                    deductible: terms.deductible ?? "—",
+                    outOfPocketMax: terms.outOfPocketMax ?? "—"
                 )
             }
             .filter { showAllPlans || $0.isAvailable || $0.isCurrent }

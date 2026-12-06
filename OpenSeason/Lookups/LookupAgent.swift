@@ -215,7 +215,7 @@ struct LookupAgent: Sendable {
             }
             turns += 1
             let request = LLMRequest(
-                system: LookupPrompts.system,
+                system: LookupPrompts.system(for: job.market),
                 messages: trimHistory ? Self.trimmed(messages, keep: keepRecentToolResults) : messages,
                 tools: toolBox.definitions,
                 maxTokens: 16_000,
@@ -324,8 +324,8 @@ struct LookupAgent: Sendable {
 }
 
 enum LookupPrompts {
-    static var system: String { """
-    You research US Federal Employees Health Benefits (FEHB) plans for one family. You check one plan at a time: \
+    static func system(for market: Market) -> String { """
+    You research \(market.programName) plans for one family. You check one plan at a time: \
     whether the family's medications are covered (and how), and whether their doctors are in the plan's network.
 
     Rules:
@@ -351,21 +351,22 @@ enum LookupPrompts {
 
     static func task(_ job: LookupJob) -> String {
         let plan = job.plan
+        let source = job.market.dataSource
         var lines = [
             "Plan: \(plan.displayName) (\(plan.planName))",
-            "Plan code: \(plan.planCode); enrollment code: \(plan.enrollmentCodes[job.enrollmentType] ?? "—"); brochure \(plan.brochureNumber)",
+            plan.identityLine(for: job.enrollmentType),
             "Plan type: \(plan.networkType), \(plan.optionType). Plan year 2027. Family lives in ZIP \(job.zipCode) (\(job.stateCode)).",
             "",
-            "Official links from OPM's plan data:",
+            "Official links from \(source)'s plan data:",
             "- Drug list / pharmacy: \(plan.formularyURL.webURL?.absoluteString ?? "not given")",
             "- Provider directory: \(plan.providerDirectoryURL.webURL?.absoluteString ?? "not given")",
             "- Summary of benefits: \(plan.sbcURL.webURL?.absoluteString ?? "not given")",
-            "- Plan website: \(plan.carrierURL.webURL?.absoluteString ?? "not given")",
+            "- \(plan.marketplace == nil ? "Plan website" : "Plan brochure"): \(plan.carrierURL.webURL?.absoluteString ?? "not given")",
         ]
-        let tiers = plan.benefits.drugTiers
+        let tiers = plan.terms(for: job.enrollmentType).drugTiers
         if !tiers.isEmpty {
             lines.append("")
-            lines.append("The plan's drug tiers (from OPM):")
+            lines.append("The plan's drug tiers (from \(source)):")
             lines += tiers.map { "- Tier \($0.tier): \($0.description)" }
         }
         lines.append("")

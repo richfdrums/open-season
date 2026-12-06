@@ -243,7 +243,8 @@ struct ReportDetailView: View {
         writeTask = Task {
             defer { writing = nil }
             do {
-                let narrative = try await ReportWriter(client: client, providerSummary: config.summary)
+                let narrative = try await ReportWriter(client: client, providerSummary: config.summary,
+                                                       market: snapshot.resolvedMarket)
                     .write(report: input.markdown, aliases: input.aliases)
                 guard !Task.isCancelled else { return }
                 report.narrative = narrative
@@ -365,6 +366,7 @@ private struct FindingsInspector: View {
                             confidence: finding.confidence,
                             userConfirmed: finding.userConfirmed == true,
                             sharedFrom: finding.sharedFrom,
+                            fromMarketplace: finding.fromMarketplace == true,
                             sourceURL: finding.sourceURL ?? finding.checkURL,
                             onSet: { set(plan: plan, kind: .doctor, name: finding.doctor, status: $0) }
                         )
@@ -421,6 +423,7 @@ private struct FindingRow: View {
     let confidence: Confidence
     let userConfirmed: Bool
     let sharedFrom: String?
+    var fromMarketplace = false
     let sourceURL: String?
     let onSet: (TriState?) -> Void
 
@@ -430,7 +433,8 @@ private struct FindingRow: View {
                 .foregroundStyle(status == .yes ? .green : status == .no ? .red : .secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.medium)
-                Text(userConfirmed ? (sharedFrom.map { "You confirmed for \($0) (same network)" } ?? "You confirmed") : confidence.displayName)
+                Text(userConfirmed ? (sharedFrom.map { "You confirmed for \($0) (same network)" } ?? "You confirmed")
+                     : fromMarketplace ? "Marketplace directory" : confidence.displayName)
                     .font(.caption)
                     .foregroundStyle(userConfirmed ? .blue : .secondary)
                 if !detail.isEmpty {
